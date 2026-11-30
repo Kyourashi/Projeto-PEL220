@@ -29,7 +29,7 @@ services:
     # DHT22, solo, dois BH1750 (dentro e no teto), ultrassom da caixa, medidor de vazão e quatro relés, em software.
     # Acompanhe: docker logs -f esp32-estufa
     build: ../estufa/esp32_estufa
-    image: pel220/esp32-estufa
+    image: pel220/esp32-estufa:1.0
     container_name: esp32-estufa
     depends_on:
       - mosquitto
@@ -66,7 +66,7 @@ services:
     # A subscrição "Clima externo para o Cygnus" leva cada leitura ao MySQL.
     # Substitui o registro: no tenant estufa, o clima NÃO tem registro (seriam duas fontes).
     build: ../estufa/gravador_clima
-    image: pel220/gravador-clima
+    image: pel220/gravador-clima:1.0
     container_name: gravador-clima
     depends_on:
       - orion
@@ -84,7 +84,7 @@ services:
   estufa-3d:
     # http://localhost:3003 · Three.js no navegador; o servidor lê o Orion a cada pedido da página.
     build: ../estufa/estufa_3d
-    image: pel220/estufa-3d
+    image: pel220/estufa-3d:1.0
     container_name: estufa-3d
     depends_on:
       - orion

@@ -17,6 +17,8 @@ ferramentas/     scripts auxiliares (refazer_aula7.py, custo_cygnus.sql, latenci
 
 ## O projeto: a estufa no ar, com painel
 
+**Pré-requisitos:** Docker (no Windows, o Docker Desktop com WSL 2), Git e Python 3 (só a biblioteca padrão, para o `configurar.py`). No Windows, rode os comandos no terminal do Ubuntu (WSL), que já traz o `python3`.
+
 Da raiz do repositório, um comando sobe (ou atualiza) tudo na ordem certa:
 
 ```bash
