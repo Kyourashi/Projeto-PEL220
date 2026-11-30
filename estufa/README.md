@@ -5,7 +5,7 @@ O marco pede três itens:
 2. a visualização escolhida para cada uma;
 3. a consulta SQL de cada painel.
 
-**Critério de pronto:** o painel mostra dados **do próprio grupo**, gravados pelo Cygnus a partir de uma subscrição **que o grupo criou**.
+**Critério de pronto:** o painel mostra dados **do próprio grupo**, gravados pelo Cygnus a partir de uma subscrição **que o grupo criou**, **sem throttling**.
 
 **Cultura:** alface. As faixas do painel e os limites do controle são os da alface ([as decisões e de onde vem cada número](#as-decisões-da-cultura-e-de-onde-vem-cada-número)).
 
@@ -97,7 +97,7 @@ docker compose restart grafana-estufa         # carrega o painel do arquivo
 
 | # | Pergunta | Para quem | Que decisão apoia | Visualização |
 |---|---|---|---|---|
-| 1 | **A estufa está bem agora?** | o operador da estufa | intervir já (ex.: 25 °C com o ventilador desligado, solo abaixo de 30 % sem a aspersão, VPD acima de 1,5 kPa, caixa abaixo de 20 %) | **Gauge** nas faixas (temperatura, solo, VPD, DLI e caixa d'água) + **Stat** dos quatro relés + **Stat** com a curva do período (umidade do ar, luz dentro, luz no teto e vazão) |
+| 1 | **A estufa está bem agora?** | o operador da estufa | intervir já (ex.: 25 °C com o ventilador desligado, solo abaixo de 30 % sem a aspersão, VPD acima de 1,5 kPa, caixa abaixo de 20 %) | **Gauge** nas faixas (temperatura, solo, VPD, DLI e caixa d'água) + **Stat** dos quatro relés + **Stat** com a curva do período (umidade do ar, luz dentro, luz no teto e vazão) + **Stat** da idade do dado |
 | 2 | **O controle mantém a estufa nas faixas?** | o grupo, que projeta e ajusta a regra (e, na Aula 9, o gêmeo digital) | manter ou mudar os limites 22/24 °C, 30/45 %, 15/20 klx e 0,95/1,25 kPa; ver se a histerese oscila rápido demais; separar "regra ruim" de "dia quente" com a temperatura de fora | **Time series** com as linhas dos limites (temperatura, solo, luz e VPD) e a temperatura externa + **State timeline** dos quatro relés |
 | 3 | **Quanto tempo os atuadores ficam ligados?** | quem paga a energia (os quatro relés) e a água (aspersão e névoa) | prever o consumo; avaliar se mudar um limite compensa | **Bar chart** do tempo ligado por janela de 5 min + **Bar gauge** do período (%) + **Stat** (acionamentos, Wh e litros) + **Time series** da caixa e da vazão |
 
@@ -116,6 +116,10 @@ As cores da Pergunta 1:
 | VPD | abaixo de 0,45 kPa (ar úmido demais) | 0,45 a 1,25 kPa | 1,25 a 1,5 kPa (a névoa deve estar ligada) | acima de 1,5 kPa (estresse) |
 | DLI (24 h) | — | 14 a 18 mol/m²/dia | fora da faixa | — |
 | Caixa d'água (500 L) | — | a partir de 40 % (200 L) | 20 a 40 % | abaixo de 20 % (100 L): a bomba fica bloqueada |
+| Idade do dado: nó ESP32 (publica a cada 5 s) | — | abaixo de 15 s | 15 a 60 s (3 a 12 rodadas perdidas) | a partir de 60 s: nó mudo |
+| Idade do dado: clima externo (a cada 15 min) | — | abaixo de 20 min | 20 a 30 min | a partir de 30 min: duas leituras perdidas |
+
+**Por que a idade.** Os Gauges e Stats mostram a última linha gravada. Se o nó para de publicar, o último valor fica parado na tela com cara de saudável; só a idade acusa. Teste feito com `docker stop esp32-estufa`: a idade do nó ficou vermelha em 72 s, enquanto os medidores continuavam verdes.
 
 Umidade do ar, luz e vazão ficam sem faixa, só com a curva do período. Quem julga o ar é o VPD, e quem julga a luz é o DLI. Vazão zero é normal com a bomba desligada; o problema é a bomba ligada com vazão baixa (consulta no Orion mais abaixo).
 
@@ -157,6 +161,14 @@ SELECT
   (SELECT attrValue FROM `urn_ngsi-ld_Device_ESP32-001_Device` WHERE attrName = 'pumpState' ORDER BY recvTimeTs DESC LIMIT 1) AS "bomba",
   (SELECT attrValue FROM `urn_ngsi-ld_Device_ESP32-001_Device` WHERE attrName = 'lampState' ORDER BY recvTimeTs DESC LIMIT 1) AS "lâmpadas",
   (SELECT attrValue FROM `urn_ngsi-ld_Device_ESP32-001_Device` WHERE attrName = 'mistState' ORDER BY recvTimeTs DESC LIMIT 1) AS "nebulização"
+```
+
+**Pergunta 1 — Idade do dado** (formato *Table*; segundos desde a última linha de cada tabela; `recvTimeTs` é texto, por isso o `CAST` antes do `MAX`)
+
+```sql
+SELECT
+  (UNIX_TIMESTAMP(NOW(3)) * 1000 - (SELECT MAX(CAST(recvTimeTs AS UNSIGNED)) FROM `urn_ngsi-ld_Device_ESP32-001_Device`)) / 1000 AS "nó ESP32",
+  (UNIX_TIMESTAMP(NOW(3)) * 1000 - (SELECT MAX(CAST(recvTimeTs AS UNSIGNED)) FROM `urn_ngsi-ld_WeatherObserved_FEI_WeatherObserved`)) / 1000 AS "clima externo"
 ```
 
 **Pergunta 2 — Time series, dentro** (`temperature`; o mesmo para `soilMoisture`, `vaporPressureDeficit`, `illuminance` e `outdoorIlluminance`)
@@ -515,7 +527,7 @@ $$
 | **"Historico da estufa para o Cygnus"** | `idPattern ".*"`, type `Device` | `temperature`, `relativeHumidity`, `vaporPressureDeficit`, `soilMoisture`, `illuminance`, `outdoorIlluminance`, `tankWaterVolume`, `waterFlow`, `fanState`, `pumpState`, `lampState`, `mistState` |
 | **"Clima externo para o Cygnus"** | `urn:ngsi-ld:WeatherObserved:FEI` | `temperature`, `relativeHumidity`, `windSpeed`, `dateObserved`, `source` |
 
-- As duas usam `attrsFormat: normalized`, `throttling: 1 s` e a URL `http://cygnus:5050/notify`.
+- As duas usam `attrsFormat: normalized`, a URL `http://cygnus:5050/notify` e **nenhum throttling**: no Orion ele vale para a subscrição inteira, e numa subscrição com várias entidades descarta histórico.
 - Ficam fora:
   - os comandos e o resultado deles (`fanOn`, `fanOn_status`…);
   - os atributos estáticos (potências, vazões nominais, capacidade da caixa, `controlledAsset`), que não mudam com o tempo;

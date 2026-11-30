@@ -42,6 +42,11 @@ QUENTE_ALFACE = 23           # °C, limite superior da faixa da alface
 DLI_MIN, DLI_MAX = 14, 18    # mol/m²/dia para alface
 VPD = (0.45, 1.25, 1.5)      # kPa: úmido demais | faixa | atenção | estresse
 LUX_PARA_PPFD = 0.0185       # µmol/m²/s por lx, luz do sol
+# Idade do dado (s desde a última linha gravada). O nó publica a cada DT = 5 s: âmbar com 3 rodadas
+# perdidas (15 s), vermelho com 12 (60 s), os limiares da Aula 8. O clima grava a cada 900 s
+# (INTERVALO do gravador-clima): âmbar com 20 min, vermelho com 30 min (duas leituras perdidas).
+IDADE_NO = (15, 60)
+IDADE_CLIMA = (1200, 1800)
 
 # Uma cor por grandeza, a mesma em todo o painel.
 COR = {
@@ -230,6 +235,18 @@ SELECT
 {_ultimo}"""
 
 
+# Idade = agora − última gravação no MySQL. recvTimeTs é texto (ms): CAST antes do MAX.
+def _idade(tabela):
+    return (f"(UNIX_TIMESTAMP(NOW(3)) * 1000 - (SELECT MAX(CAST(recvTimeTs AS UNSIGNED)) FROM {tabela})) / 1000")
+
+
+IDADE = f"""
+SELECT
+  {_idade(TABELA)} AS "nó ESP32",
+  {_idade(TABELA_CLIMA)} AS "clima externo"
+"""
+
+
 # --- tipos de painel ----------------------------------------------------------------
 def medidor(titulo, x, y, w, h, alvos, unidade, decimais, minimo, maximo, limiares, descricao, **extra):
     """Gauge: o valor de agora sobre o arco das faixas."""
@@ -337,26 +354,41 @@ painel += [
     reles_agora("Relés agora", 20, 3, 4, 6,
                 "Estado que a ESP32 informa (fanState, pumpState, lampState, mistState). É o estado observado, não o "
                 "comando pedido."),
-    tendencia("Umidade do ar", 0, 9, 6, 3,
+    tendencia("Umidade do ar", 0, 9, 5, 3,
               [alvo(historico("relativeHumidity", "umidade do ar", "CAST(attrValue AS DECIMAL(6,2))"))],
               "percentunit", 0, "agua",
               "relativeHumidity de 0 a 1, mostrada em %, com a curva do período. Quem diz se o ar está úmido ou "
               "seco demais é o VPD, que junta umidade e temperatura."),
-    tendencia("Luz dentro", 6, 9, 6, 3,
+    tendencia("Luz dentro", 5, 9, 5, 3,
               [alvo(historico("illuminance", "dentro", "CAST(attrValue AS DECIMAL(10,1)) / 1000"))],
               "suffix: klx", 1, "luz",
               "BH1750 na altura das plantas: o sol que passa pelo filme mais as lâmpadas. É a luz que a planta recebe "
               "e a que entra no DLI."),
-    tendencia("Luz no teto (lá fora)", 12, 9, 6, 3,
+    tendencia("Luz no teto (lá fora)", 10, 9, 5, 3,
               [alvo(historico("outdoorIlluminance", "no teto", "CAST(attrValue AS DECIMAL(10,1)) / 1000"))],
               "suffix: klx", 1, "fora",
               f"BH1750 no teto, olhando para o céu: só o sol. É ele que decide as lâmpadas (ligam abaixo de "
               f"{LIGA_LUZ / 1000:g} klx, desligam acima de {DESLIGA_LUZ / 1000:g} klx, desligadas à noite), porque o "
               f"sensor de dentro também vê as lâmpadas."),
-    tendencia("Vazão da aspersão", 18, 9, 6, 3,
+    tendencia("Vazão da aspersão", 15, 9, 5, 3,
               [alvo(historico("waterFlow", "vazão"))], "suffix: L/min", 1, "bomba",
               "Medidor de vazão de pulsos (efeito Hall) no cano depois da bomba da aspersão. Zero com a bomba "
               "desligada. Bomba ligada com vazão perto de zero = caixa vazia ou cano entupido."),
+    base("stat", "Idade do dado", 20, 9, 4, 3, [alvo(IDADE, formato="table")],
+         f"Há quanto tempo chegou ao MySQL a última medida de cada fonte. Um sensor mudo deixa o último valor "
+         f"parado nos medidores acima, com cara de saudável: quem acusa é a idade. Nó ESP32 (publica a cada {DT} s): "
+         f"âmbar a partir de {IDADE_NO[0]} s, vermelho a partir de {IDADE_NO[1]} s. Clima externo (uma leitura a "
+         f"cada 15 min): âmbar a partir de {IDADE_CLIMA[0] // 60} min, vermelho a partir de {IDADE_CLIMA[1] // 60} min.",
+         defaults={"unit": "s", "decimals": 0, "color": {"mode": "thresholds"}},
+         overrides=[
+             campo("nó ESP32", thresholds={"mode": "absolute", "steps": [
+                 cor("verde", None), cor("laranja", IDADE_NO[0]), cor("vermelho", IDADE_NO[1])]}),
+             campo("clima externo", thresholds={"mode": "absolute", "steps": [
+                 cor("verde", None), cor("laranja", IDADE_CLIMA[0]), cor("vermelho", IDADE_CLIMA[1])]})],
+         opcoes={"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False},
+                 "colorMode": "background", "graphMode": "none", "justifyMode": "center",
+                 "textMode": "value_and_name", "orientation": "vertical",
+                 "text": {"titleSize": 11, "valueSize": 16}}),
 ]
 
 # --- Pergunta 2 -------------------------------------------------------------------
@@ -471,7 +503,7 @@ dashboard = {
     "editable": True,
     "graphTooltip": 1,                                 # cursor compartilhado entre os gráficos
     "schemaVersion": 39,
-    "version": 5,
+    "version": 6,
     "refresh": "10s",                                  # 5 s pesa no túnel de portas do Codespace
     "time": {"from": "now-30m", "to": "now"},
     "templating": {"list": []},

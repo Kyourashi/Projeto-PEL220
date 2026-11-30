@@ -53,7 +53,8 @@ def subscricao(descricao, entidades, atributos):
             "attrs": atributos,
             "attrsFormat": "normalized",                    # o Cygnus precisa de type e metadata
         },
-        "throttling": 1,
+        # sem throttling: no Orion ele vale para a subscrição inteira, não por entidade,
+        # e descarta histórico quando a subscrição cobre mais de uma entidade (Aula 8)
     }
 
 
@@ -112,7 +113,7 @@ def essencia(d):
 def essencia_sub(s):
     n = s.get("notification", {})
     return (s["subject"]["entities"], s["subject"].get("condition", {}).get("attrs"), n.get("attrs"),
-            n.get("http", {}).get("url"), n.get("attrsFormat"), s.get("throttling"))
+            n.get("http", {}).get("url"), n.get("attrsFormat"), s.get("throttling") or 0)
 
 
 print("0. Serviços")
@@ -161,7 +162,8 @@ for sub in SUBSCRICOES:
     elif existente:
         sid = existente[0]["id"]
         s, r, _ = req("PATCH", f"{ORION}/v2/subscriptions/{sid}",
-                      {k: sub[k] for k in ("subject", "notification", "throttling")})
+                      {"subject": sub["subject"], "notification": sub["notification"],
+                       "throttling": 0})                 # 0 tira o throttling de uma subscrição antiga
         passo(f"\"{sub['description']}\" atualizada (204): {sid}", s == 204, r)
         ids[sub["description"]] = sid
     else:

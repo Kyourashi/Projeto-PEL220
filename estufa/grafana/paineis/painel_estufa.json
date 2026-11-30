@@ -10,7 +10,7 @@
   "editable": true,
   "graphTooltip": 1,
   "schemaVersion": 39,
-  "version": 5,
+  "version": 6,
   "refresh": "10s",
   "time": {
     "from": "now-30m",
@@ -628,7 +628,7 @@
       "gridPos": {
         "x": 0,
         "y": 9,
-        "w": 6,
+        "w": 5,
         "h": 3
       },
       "fieldConfig": {
@@ -680,9 +680,9 @@
         "uid": "mysql-estufa"
       },
       "gridPos": {
-        "x": 6,
+        "x": 5,
         "y": 9,
-        "w": 6,
+        "w": 5,
         "h": 3
       },
       "fieldConfig": {
@@ -734,9 +734,9 @@
         "uid": "mysql-estufa"
       },
       "gridPos": {
-        "x": 12,
+        "x": 10,
         "y": 9,
-        "w": 6,
+        "w": 5,
         "h": 3
       },
       "fieldConfig": {
@@ -788,9 +788,9 @@
         "uid": "mysql-estufa"
       },
       "gridPos": {
-        "x": 18,
+        "x": 15,
         "y": 9,
-        "w": 6,
+        "w": 5,
         "h": 3
       },
       "fieldConfig": {
@@ -835,6 +835,120 @@
     },
     {
       "id": 13,
+      "type": "stat",
+      "title": "Idade do dado",
+      "datasource": {
+        "type": "mysql",
+        "uid": "mysql-estufa"
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 9,
+        "w": 4,
+        "h": 3
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "nó ESP32"
+            },
+            "properties": [
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#73BF69",
+                      "value": null
+                    },
+                    {
+                      "color": "#FF9830",
+                      "value": 15
+                    },
+                    {
+                      "color": "#F2495C",
+                      "value": 60
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "clima externo"
+            },
+            "properties": [
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#73BF69",
+                      "value": null
+                    },
+                    {
+                      "color": "#FF9830",
+                      "value": 1200
+                    },
+                    {
+                      "color": "#F2495C",
+                      "value": 1800
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value_and_name",
+        "orientation": "vertical",
+        "text": {
+          "titleSize": 11,
+          "valueSize": 16
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "mysql",
+            "uid": "mysql-estufa"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  (UNIX_TIMESTAMP(NOW(3)) * 1000 - (SELECT MAX(CAST(recvTimeTs AS UNSIGNED)) FROM `urn_ngsi-ld_Device_ESP32-001_Device`)) / 1000 AS \"nó ESP32\",\n  (UNIX_TIMESTAMP(NOW(3)) * 1000 - (SELECT MAX(CAST(recvTimeTs AS UNSIGNED)) FROM `urn_ngsi-ld_WeatherObserved_FEI_WeatherObserved`)) / 1000 AS \"clima externo\""
+        }
+      ],
+      "description": "Há quanto tempo chegou ao MySQL a última medida de cada fonte. Um sensor mudo deixa o último valor parado nos medidores acima, com cara de saudável: quem acusa é a idade. Nó ESP32 (publica a cada 5 s): âmbar a partir de 15 s, vermelho a partir de 60 s. Clima externo (uma leitura a cada 15 min): âmbar a partir de 20 min, vermelho a partir de 30 min."
+    },
+    {
+      "id": 14,
       "type": "row",
       "title": "2 · O controle mantém a estufa nas faixas?  —  para o grupo, que avalia a regra de histerese",
       "collapsed": false,
@@ -847,7 +961,7 @@
       "panels": []
     },
     {
-      "id": 14,
+      "id": 15,
       "type": "timeseries",
       "title": "Temperatura do ar: dentro, lá fora e os limites do ventilador (22 e 24 °C)",
       "datasource": {
@@ -971,7 +1085,7 @@
       "description": "Dentro (DHT22): a curva deve oscilar entre as linhas; o ventilador liga ao cruzar 24 °C (linha vermelha) e desliga ao cruzar 22 °C (linha verde). Lá fora (clima-externo, uma leitura a cada 15 min, em degraus): na estufa real, o ventilador só resfria até perto dela; com lá fora acima de 22 °C, ele não consegue desligar. A simulação não usa o clima de fora."
     },
     {
-      "id": 15,
+      "id": 16,
       "type": "timeseries",
       "title": "Umidade do solo e os limites da aspersão (30 e 45 %)",
       "datasource": {
@@ -1050,7 +1164,7 @@
       "description": "Dente de serra: o solo seca devagar e a aspersão o molha depressa. A bomba liga ao cruzar 30 % (linha vermelha) e desliga ao cruzar 45 % (linha azul)."
     },
     {
-      "id": 16,
+      "id": 17,
       "type": "timeseries",
       "title": "Luz: no teto, dentro e os limites das lâmpadas (15 e 20 klx)",
       "datasource": {
@@ -1169,7 +1283,7 @@
       "description": "No teto (roxo, tracejado): só o sol; as lâmpadas ligam quando ele cai abaixo de 15 klx (linha amarela) e desligam acima de 20 klx (linha verde) ou à noite. Dentro (amarelo): o sol que passa pelo filme mais as lâmpadas; o degrau no começo e no fim do dia é a luz delas."
     },
     {
-      "id": 17,
+      "id": 18,
       "type": "timeseries",
       "title": "VPD e os limites da nebulização (0,95 e 1,25 kPa)",
       "datasource": {
@@ -1248,7 +1362,7 @@
       "description": "Com sol e ventilação, o ar seca e o VPD sobe. A névoa liga ao cruzar 1,25 kPa (linha laranja, o fim da faixa verde da alface) e desliga ao voltar a 0,95 kPa (linha verde). À noite, o ar úmido deixa o VPD baixo."
     },
     {
-      "id": 18,
+      "id": 19,
       "type": "state-timeline",
       "title": "Quando cada relé esteve ligado",
       "datasource": {
@@ -1464,7 +1578,7 @@
       "description": "Faixa colorida = relé ligado. Ventilador (verde): de 24 a 22 °C. Aspersão (azul): de 30 a 45 % no solo. Lâmpadas (amarelo): no começo e no fim do dia, com pouco sol. Névoa (verde-água): perto do meio-dia, com o ar seco."
     },
     {
-      "id": 19,
+      "id": 20,
       "type": "row",
       "title": "3 · Quanto tempo os atuadores ficam ligados?  —  para quem paga a energia e a água",
       "collapsed": false,
@@ -1477,7 +1591,7 @@
       "panels": []
     },
     {
-      "id": 20,
+      "id": 21,
       "type": "barchart",
       "title": "Tempo ligado em cada janela de 5 minutos",
       "datasource": {
@@ -1600,7 +1714,7 @@
       "description": "Fração do tempo com o relé ligado (ciclo de trabalho), por janela de 5 min. Todos gastam energia; o aspersão e a névoa também gastam água."
     },
     {
-      "id": 21,
+      "id": 22,
       "type": "bargauge",
       "title": "Tempo ligado no período",
       "datasource": {
@@ -1721,7 +1835,7 @@
       "description": "Ciclo de trabalho no período do seletor: média das amostras ligadas (uma a cada 5 s)."
     },
     {
-      "id": 22,
+      "id": 23,
       "type": "stat",
       "title": "Acionamentos no período",
       "datasource": {
@@ -1835,7 +1949,7 @@
       "description": "Quantas vezes cada relé passou de OFF para ON: desgaste do relé e picos de partida dos motores."
     },
     {
-      "id": 23,
+      "id": 24,
       "type": "stat",
       "title": "Energia e água no período",
       "datasource": {
@@ -2026,7 +2140,7 @@
       "description": "Energia = potência nominal × tempo ligado (cada amostra ON vale 5 s): ventilador 541 W, bomba 750 W, lâmpadas 2000 W, nebulização 48 W (atributos estáticos da ESP32). Água da aspersão = soma da vazão MEDIDA × 5 s ÷ 60. Água da névoa = vazão nominal (60 L/h) × tempo ligado. A física da simulação é acelerada: o número mostra o cálculo, não o consumo de um dia real."
     },
     {
-      "id": 24,
+      "id": 25,
       "type": "timeseries",
       "title": "Caixa d'água (500 L) e vazão: o nível cai quando a aspersão liga, e a boia repõe",
       "datasource": {
