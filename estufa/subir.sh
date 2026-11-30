@@ -43,10 +43,8 @@ if [ -n "${CODESPACE_NAME:-}" ]; then
   DOMINIO="${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-app.github.dev}"
   echo "Painel:          https://${CODESPACE_NAME}-3002.${DOMINIO}"
   echo "Estufa em 3D:    https://${CODESPACE_NAME}-3003.${DOMINIO}"
-  echo "Estufa em 2D:    https://${CODESPACE_NAME}-3003.${DOMINIO}/2d"
   echo "Se um link der 404: aba PORTAS → Adicionar Porta → digite a porta (3002 ou 3003) → Enter."
 else
   echo "Painel:          http://localhost:3002"
   echo "Estufa em 3D:    http://localhost:3003"
-  echo "Estufa em 2D:    http://localhost:3003/2d"
 fi

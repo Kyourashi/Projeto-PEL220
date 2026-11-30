@@ -3,7 +3,7 @@
 //  A cada 5 s lê api/estado (o servidor busca no Orion o Device, a AgriGreenhouse e
 //  a WeatherObserved) e atualiza a cena:
 //    - DHT22, sensor de solo e os dois BH1750: ponto colorido pelas faixas da alface;
-//    - o ventilador gira (fanState); as lâmpadas LED acendem (lampState);
+//    - o exaustor gira (fanState); as lâmpadas LED acendem (lampState);
 //    - os aspersores no alto jogam água nos canteiros (pumpState); a terra escurece com a umidade (soilMoisture);
 //    - a névoa sai dos bicos no alto e evapora (mistState);
 //    - a água sobe e desce na caixa (tankWaterVolume) e a vazão medida aparece na bomba;
