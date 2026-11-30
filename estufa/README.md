@@ -16,7 +16,7 @@ O marco pede três itens:
 | Subscrições do grupo | criadas por `configurar.py`: **"Historico da estufa para o Cygnus"** e **"Clima externo para o Cygnus"** |
 | Histórico | MySQL, banco `estufa`: tabelas `` `urn_ngsi-ld_Device_ESP32-001_Device` `` e `` `urn_ngsi-ld_WeatherObserved_FEI_WeatherObserved` `` |
 | Painel | `grafana/paineis/painel_estufa.json`, servido em `http://localhost:3002` pelo serviço `grafana-estufa` |
-| Estufa em 3D | `estufa_3d/`, servida em `http://localhost:3003` pelo serviço `estufa-3d` |
+| Estufa em 3D e em 2D | `estufa_3d/`, servida em `http://localhost:3003` (3D) e `http://localhost:3003/2d` (2D) pelo serviço `estufa-3d` |
 | Serviços novos | `fiware/docker-compose.override.yml`; o `docker-compose.yml` da Base fica intacto |
 
 ![Painel da estufa](painel-estufa.png)
@@ -30,7 +30,7 @@ O painel do Grafana mostra o **passado** (MySQL). A página `http://localhost:30
 - **Sensores no lugar:** DHT22, sensor de solo, um BH1750 dentro e outro no teto, ultrassom na tampa da caixa d'água e medidor de vazão no cano da bomba, cada um com um ponto colorido pelas faixas da alface (as mesmas cores do painel).
 - **Limites lidos do Orion:** as cores usam os limites da `AgriGreenhouse` (`fanOnTemperature`, `irrigationOnSoilMoisture`…). Se o grupo mudar um limite no Orion, a cena muda junto.
 - **Atuadores:**
-  - o exaustor gira quando `fanState = ON`;
+  - o ventilador gira quando `fanState = ON`;
   - os 12 aspersores no alto jogam água nos canteiros quando `pumpState = ON`; a cor da terra segue o `soilMoisture`; o rótulo da bomba mostra a vazão medida, avisa se a bomba está ligada com menos de 12,5 L/min e mostra **Bloqueada** com a caixa abaixo do mínimo;
   - as lâmpadas LED acendem quando `lampState = ON` e iluminam os canteiros;
   - a névoa sai dos 10 bicos no alto e evapora quando `mistState = ON`.
@@ -41,6 +41,17 @@ O painel do Grafana mostra o **passado** (MySQL). A página `http://localhost:30
 - **Lá fora:** a estação do lado de fora mostra a `WeatherObserved` gravada pelo `gravador-clima`.
 
 **Como funciona:** o serviço `estufa-3d` (`estufa_3d/servidor.py`, só biblioteca padrão) serve a página e responde `GET /api/estado` com as três entidades do tenant `estufa` em `keyValues`. O navegador nunca fala com o Orion, então não é preciso abrir CORS nem expor a porta 1026. O three.js fica no repositório (`estufa_3d/web/vendor/`), sem depender de CDN.
+
+### A mesma estufa em 2D (mais leve)
+
+`http://localhost:3003/2d` mostra a estufa em planta baixa, em SVG, com os mesmos dados, cores e limites da página 3D. Não usa Three.js nem WebGL, então abre bem em computador fraco, no celular e no túnel do Codespace. Os links "Ver em 2D" e "Ver em 3D" trocam de uma página para a outra.
+
+![Estufa em 2D](estufa-2d.png)
+
+- **Na planta:** os três canteiros com as alfaces (a terra escurece com o `soilMoisture`), as barras de LED que acendem, os 12 aspersores que pulsam com a bomba, as duas linhas de névoa, o ventilador no fundo que gira, a caixa d'água com o nível e a estação do clima lá fora.
+- **Nos cartões ao lado:** o valor e os limites de cada sensor e atuador, como os rótulos da página 3D.
+- **Idade da medida:** o cabeçalho e o LED da ESP32 ficam verdes até 15 s sem medida, laranja até 60 s e vermelhos depois, com os mesmos limiares do painel.
+- **Arquivo:** `estufa_3d/web/2d.html`, uma página só (HTML, CSS e JavaScript), que lê o mesmo `GET /api/estado`.
 
 **No Codespace:** aba **Portas** → **Adicionar Porta** → `3003`, se ela não estiver na lista. O `subir.sh` mostra o link no fim.
 

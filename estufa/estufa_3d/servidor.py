@@ -5,6 +5,7 @@
  ESTUFA EM 3D: serve a página (web/) e o estado ATUAL da estufa, lido do Orion.
 
    GET /             a cena 3D (web/index.html, Three.js)
+   GET /2d           a planta 2D (web/2d.html, só SVG: mais leve, sem WebGL)
    GET /api/estado   o "agora" das três entidades do tenant estufa, em keyValues:
                      {"no": Device, "estufa": AgriGreenhouse, "clima": WeatherObserved,
                       "agora": hora do servidor}
@@ -65,6 +66,8 @@ class Pagina(SimpleHTTPRequestHandler):
             except (OSError, ValueError) as erro:             # Orion fora do ar ou resposta estranha
                 self._json(502, {"erro": f"Orion indisponível: {erro}"})
             return
+        if self.path.split("?")[0] in ("/2d", "/2d/"):
+            self.path = "/2d.html"
         super().do_GET()
 
     def _json(self, status, corpo):
