@@ -30,7 +30,7 @@ O painel do Grafana mostra o **passado** (MySQL). A página `http://localhost:30
 - **Sensores no lugar:** DHT22, sensor de solo, um BH1750 dentro e outro no teto, ultrassom na tampa da caixa d'água e medidor de vazão no cano da bomba, cada um com um ponto colorido pelas faixas da alface (as mesmas cores do painel).
 - **Limites lidos do Orion:** as cores usam os limites da `AgriGreenhouse` (`fanOnTemperature`, `irrigationOnSoilMoisture`…). Se o grupo mudar um limite no Orion, a cena muda junto.
 - **Atuadores:**
-  - o exaustor gira quando `fanState = ON`;
+  - o ventilador gira quando `fanState = ON`;
   - os 12 aspersores no alto jogam água nos canteiros quando `pumpState = ON`; a cor da terra segue o `soilMoisture`; o rótulo da bomba mostra a vazão medida, avisa se a bomba está ligada com menos de 12,5 L/min e mostra **Bloqueada** com a caixa abaixo do mínimo;
   - as lâmpadas LED acendem quando `lampState = ON` e iluminam os canteiros;
   - a névoa sai dos 10 bicos no alto e evapora quando `mistState = ON`.
