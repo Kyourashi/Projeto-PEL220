@@ -12,7 +12,7 @@
 // =============================================================================
 import * as THREE from './vendor/three-0.187.0.min.js';
 
-const { OrbitControls, CSS2DRenderer, CSS2DObject } = THREE;
+const { OrbitControls } = THREE;
 
 // --- medidas e faixas -------------------------------------------------------------
 const C = 10, L = 5, H_PAREDE = 2.4, H_CUMEEIRA = 3.4;     // m: 10 × 5 = 50 m², como no modelo
@@ -37,7 +37,7 @@ const sorteio = () => (semente = (semente * 16807) % 2147483647) / 2147483647;
 // --- cena, câmera, controles --------------------------------------------------------
 const cena = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(43, innerWidth / innerHeight, 0.1, 200);
-camera.position.set(-11.0, 6.3, 9.0);
+camera.position.set(-14.0, 11.5, 13.2);                    // de cima e do lado da porta, como na versão SVG
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -47,13 +47,8 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.getElementById('cena').appendChild(renderer.domElement);
 
-const camadaRotulos = new CSS2DRenderer();
-camadaRotulos.setSize(innerWidth, innerHeight);
-camadaRotulos.domElement.className = 'rotulos';
-document.body.appendChild(camadaRotulos.domElement);
-
-const controles = new OrbitControls(camera, camadaRotulos.domElement);
-controles.target.set(-1.2, 0.9, 0.2);
+const controles = new OrbitControls(camera, renderer.domElement);   // os cartões não pegam o mouse
+controles.target.set(-1.7, 0.9, 0.9);                      // enquadra a estufa, a torre da caixa e os arbustos
 controles.enableDamping = true;
 controles.maxPolarAngle = Math.PI * 0.48;
 controles.minDistance = 4;
@@ -75,8 +70,13 @@ cena.fog = new THREE.Fog(cena.background.clone(), 40, 95);
 
 // --- materiais ------------------------------------------------------------------------
 const mat = {
-  grama: new THREE.MeshStandardMaterial({ color: 0x5f8a45, roughness: 1 }),
-  brita: new THREE.MeshStandardMaterial({ color: 0xb9ab90, roughness: 1 }),
+  grama: new THREE.MeshStandardMaterial({ color: 0x1c3320, roughness: 1 }),       // as cores da versão SVG
+  lote: new THREE.MeshStandardMaterial({ color: 0x24432a, roughness: 1 }),
+  brita: new THREE.MeshStandardMaterial({ color: 0x4a4d53, roughness: 1 }),
+  calha: new THREE.MeshStandardMaterial({ color: 0xd4ff3a, emissive: 0xd4ff3a, emissiveIntensity: 0.35 }),
+  torre: new THREE.MeshStandardMaterial({ color: 0x7a3a1e, roughness: 0.9 }),
+  estrado: new THREE.MeshStandardMaterial({ color: 0xa5582f, roughness: 0.9 }),
+  arbusto: new THREE.MeshStandardMaterial({ color: 0x6fbf3f, roughness: 0.8 }),
   metal: new THREE.MeshStandardMaterial({ color: 0xc9ced6, roughness: 0.45, metalness: 0.6 }),
   filme: new THREE.MeshPhysicalMaterial({ color: 0xeef8ff, roughness: 0.15, transparent: true, opacity: 0.13,
                                           side: THREE.DoubleSide, depthWrite: false }),
@@ -93,6 +93,7 @@ const mat = {
   agua: new THREE.MeshStandardMaterial({ color: 0x1f7fe0, roughness: 0.15, transparent: true, opacity: 0.88,
                                          emissive: 0x0f4fa0, emissiveIntensity: 0.3 }),
   pa: new THREE.MeshStandardMaterial({ color: 0x3a4048, roughness: 0.4, metalness: 0.5 }),
+  paVent: new THREE.MeshStandardMaterial({ color: 0x8e8e8e, roughness: 0.5 }),    // verde com o ventilador ligado
   led: new THREE.MeshStandardMaterial({ color: 0xfff3dd, emissive: 0xfff1dc, emissiveIntensity: 0 }),
   ledCorpo: new THREE.MeshStandardMaterial({ color: 0x2d3238, roughness: 0.5, metalness: 0.4 }),
   tuboNevoa: new THREE.MeshStandardMaterial({ color: 0x3a4048, roughness: 0.5, emissive: COR.nevoa, emissiveIntensity: 0 }),
@@ -128,18 +129,29 @@ const cano = (a, b, r = 0.016, material = mat.tubo) =>
 
 // --- chão --------------------------------------------------------------------------------
 malha(new THREE.CircleGeometry(60, 64), mat.grama, 0, 0, 0, { sombra: false, recebe: true }).rotation.x = -Math.PI / 2;
-malha(new THREE.BoxGeometry(C, 0.03, L), mat.brita, 0, 0.015, 0, { sombra: false, recebe: true });
+// o lote (21 × 14 m) com o quadriculado de 1 m, como na versão SVG
+malha(new THREE.PlaneGeometry(21, 14), mat.lote, -0.5, 0.004, 0, { sombra: false, recebe: true }).rotation.x = -Math.PI / 2;
+{
+  const p = [];
+  for (let x = -11; x <= 10; x += 1) p.push(x, 0.008, -7, x, 0.008, 7);
+  for (let z = -7; z <= 7; z += 1) p.push(-11, 0.008, z, 10, 0.008, z);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  cena.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x3d6b45, transparent: true, opacity: 0.35 })));
+}
+malha(new THREE.BoxGeometry(C + 0.3, 0.03, L + 0.3), mat.brita, 0, 0.015, 0, { sombra: false, recebe: true });
 
-// --- estrutura: pórticos a cada 2 m, calhas, cumeeira -----------------------------------
-for (let x = -C / 2; x <= C / 2 + 1e-6; x += 2) {
+// --- estrutura: arcos a cada 1,25 m, calhas, cumeeira (como na versão SVG) ---------------
+for (let x = -C / 2; x <= C / 2 + 1e-6; x += 1.25) {
   for (const s of [-1, 1]) {
     barra(v(x, 0, s * L / 2), v(x, H_PAREDE, s * L / 2));
     barra(v(x, H_PAREDE, s * L / 2), v(x, H_CUMEEIRA, 0), 0.055);
   }
 }
-for (const [y, z] of [[H_PAREDE, -L / 2], [H_PAREDE, L / 2], [H_CUMEEIRA, 0], [0.06, -L / 2], [0.06, L / 2]]) {
+for (const [y, z] of [[H_PAREDE, -L / 2], [H_CUMEEIRA, 0], [0.06, -L / 2], [0.06, L / 2]]) {
   barra(v(-C / 2, y, z), v(C / 2, y, z), 0.05);
 }
+barra(v(-C / 2, H_PAREDE, L / 2), v(C / 2, H_PAREDE, L / 2), 0.045, mat.calha);  // calha da frente, em destaque
 
 // --- filme plástico: laterais, telhado e oitões (porta na frente, exaustor no fundo) -----
 const DY = H_CUMEEIRA - H_PAREDE;
@@ -247,21 +259,37 @@ function animarAspersao(ligada, dt) {
   geoGotas.attributes.position.needsUpdate = true;
 }
 
-const CAIXA = { x: -C / 2 - 1.85, z: -1.7, r: 0.46, h: 0.95, hAgua: 0.75 };  // D 0,92 m: 500 L até 0,75 m de altura
-malha(new THREE.CylinderGeometry(CAIXA.r, CAIXA.r, CAIXA.h, 32, 1, true), mat.casca, CAIXA.x, CAIXA.h / 2, CAIXA.z, { sombra: false });
-malha(new THREE.CylinderGeometry(CAIXA.r + 0.02, CAIXA.r + 0.02, 0.04, 32), mat.tampa, CAIXA.x, CAIXA.h + 0.02, CAIXA.z);
-malha(new THREE.CylinderGeometry(CAIXA.r, CAIXA.r, 0.02, 32), mat.tampa, CAIXA.x, 0.01, CAIXA.z);
-const agua = malha(new THREE.CylinderGeometry(CAIXA.r - 0.015, CAIXA.r - 0.015, 1, 32), mat.agua, CAIXA.x, 0.5, CAIXA.z, { sombra: false });
-malha(new THREE.BoxGeometry(0.11, 0.04, 0.06), mat.placaAzul, CAIXA.x + 0.12, CAIXA.h + 0.06, CAIXA.z);   // placa do ultrassom
-malha(new THREE.CylinderGeometry(0.03, 0.03, 0.07, 16), mat.placaPreta, CAIXA.x, CAIXA.h + 0.02, CAIXA.z);  // sonda, olhando para a água
-const mCaixa = marcador(CAIXA.x, CAIXA.h + 0.26, CAIXA.z);
+// caixa d'água numa torre de madeira de 2,2 m, no mesmo lugar da versão SVG (à esquerda: não tampa as bombas)
+// D 0,92 m: 500 L até 0,75 m de altura; o fundo do tanque fica a 2,4 m (torre + estrado)
+const CAIXA = { x: -7.7, z: -2.6, r: 0.46, h: 0.95, hAgua: 0.75, base: 2.4 };
+{ // torre: 4 pés inclinados (1,4 m no chão, 1,0 m no alto), travessas e X nas faces, estrado no topo
+  const pe = (sx, sz, y) => { const a = 0.7 - 0.2 * y / 2.2; return v(CAIXA.x + sx * a, y, CAIXA.z + sz * a); };
+  for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) barra(pe(sx, sz, 0), pe(sx, sz, 2.2), 0.1, mat.torre);
+  for (const [[ax, az], [bx, bz]] of [[[-1, -1], [1, -1]], [[1, -1], [1, 1]], [[1, 1], [-1, 1]], [[-1, 1], [-1, -1]]]) {
+    barra(pe(ax, az, 0.2), pe(bx, bz, 2.1), 0.06, mat.torre);
+    barra(pe(bx, bz, 0.2), pe(ax, az, 2.1), 0.06, mat.torre);
+    barra(pe(ax, az, 0.25), pe(bx, bz, 0.25), 0.07, mat.torre);
+    barra(pe(ax, az, 2.05), pe(bx, bz, 2.05), 0.07, mat.torre);
+  }
+  malha(new THREE.BoxGeometry(1.24, CAIXA.base - 2.2, 1.24), mat.estrado, CAIXA.x, (2.2 + CAIXA.base) / 2, CAIXA.z);
+}
+// o tanque: transparente, para ver a água subir e descer, com o ultrassom na tampa
+malha(new THREE.CylinderGeometry(CAIXA.r, CAIXA.r, CAIXA.h, 32, 1, true), mat.casca, CAIXA.x, CAIXA.base + CAIXA.h / 2, CAIXA.z, { sombra: false });
+malha(new THREE.CylinderGeometry(CAIXA.r + 0.02, CAIXA.r + 0.02, 0.04, 32), mat.tampa, CAIXA.x, CAIXA.base + CAIXA.h + 0.02, CAIXA.z);
+malha(new THREE.CylinderGeometry(CAIXA.r, CAIXA.r, 0.02, 32), mat.tampa, CAIXA.x, CAIXA.base + 0.01, CAIXA.z);
+const agua = malha(new THREE.CylinderGeometry(CAIXA.r - 0.015, CAIXA.r - 0.015, 1, 32), mat.agua, CAIXA.x, CAIXA.base + 0.5, CAIXA.z, { sombra: false });
+malha(new THREE.BoxGeometry(0.11, 0.04, 0.06), mat.placaAzul, CAIXA.x + 0.12, CAIXA.base + CAIXA.h + 0.06, CAIXA.z);   // placa do ultrassom
+malha(new THREE.CylinderGeometry(0.03, 0.03, 0.07, 16), mat.placaPreta, CAIXA.x, CAIXA.base + CAIXA.h + 0.02, CAIXA.z);  // sonda
+const mCaixa = marcador(CAIXA.x, CAIXA.base + CAIXA.h + 0.26, CAIXA.z);
+const PE_CANO = v(CAIXA.x + 0.2, 0.12, CAIXA.z + 0.2);          // a saída da caixa desce pela torre até o chão
+cano(v(PE_CANO.x, CAIXA.base, PE_CANO.z), PE_CANO, 0.02);
 const medidor = malha(new THREE.CylinderGeometry(0.04, 0.04, 0.14, 16), mat.placaPreta, -C / 2 - 0.65, 0.12, CAMAS[0] - 0.12);
 medidor.rotation.z = Math.PI / 2;                     // medidor de vazão no cano, depois da bomba
 malha(new THREE.CylinderGeometry(0.022, 0.022, 0.05, 12), mat.branco, -C / 2 - 0.65, 0.18, CAMAS[0] - 0.12);
 malha(new THREE.BoxGeometry(0.36, 0.24, 0.26), mat.caixa, -C / 2 - 1.15, 0.13, CAMAS[0] - 0.12);
 const motor = malha(new THREE.CylinderGeometry(0.1, 0.1, 0.3, 18), mat.placaAzul, -C / 2 - 1.45, 0.13, CAMAS[0] - 0.12);
 motor.rotation.z = Math.PI / 2;
-cano(v(CAIXA.x + CAIXA.r, 0.12, CAIXA.z), v(-C / 2 - 1.33, 0.12, CAMAS[0] - 0.12), 0.02);
+cano(PE_CANO, v(-C / 2 - 1.33, 0.12, CAMAS[0] - 0.12), 0.02);
 const luzBomba = malha(new THREE.SphereGeometry(0.05, 16, 12),
                        new THREE.MeshStandardMaterial({ color: COR.azul, emissive: COR.azul, emissiveIntensity: 0.05 }),
                        -C / 2 - 1.15, 0.3, CAMAS[0] - 0.12, { sombra: false });
@@ -283,10 +311,10 @@ cena.add(rotor);
 {
   const cubo = malha(new THREE.CylinderGeometry(0.07, 0.07, 0.12, 16), mat.pa, 0, 0, 0, { pai: rotor });
   cubo.rotation.z = Math.PI / 2;
-  for (let k = 0; k < 3; k++) {
+  for (let k = 0; k < 4; k++) {                     // 4 pás, como na versão SVG
     const braco = new THREE.Group();
-    braco.rotation.x = k * 2 * Math.PI / 3;
-    const pa = malha(new THREE.BoxGeometry(0.02, 0.36, 0.15), mat.pa, 0, 0.23, 0, { pai: braco });
+    braco.rotation.x = k * Math.PI / 2;
+    const pa = malha(new THREE.BoxGeometry(0.02, 0.36, 0.15), mat.paVent, 0, 0.23, 0, { pai: braco });
     pa.rotation.y = 0.45;                            // passo da pá
     rotor.add(braco);
   }
@@ -317,7 +345,7 @@ for (const z of CAMAS) {
 // --- nebulização: bomba de pressão, duas linhas no alto e 10 bicos ---------------------
 const Y_NEVOA = 2.3, Z_NEVOA = [-0.8, 0.8], X_BICOS = [-4, -2, 0, 2, 4];
 malha(new THREE.BoxGeometry(0.22, 0.16, 0.18), mat.caixa, -C / 2 - 1.15, 0.09, -0.75);     // bomba de diafragma
-cano(v(CAIXA.x + CAIXA.r - 0.05, 0.08, CAIXA.z + 0.2), v(-C / 2 - 1.26, 0.08, -0.75), 0.012, mat.tuboNevoa);
+cano(v(PE_CANO.x, 0.08, PE_CANO.z), v(-C / 2 - 1.26, 0.08, -0.75), 0.012, mat.tuboNevoa);
 cano(v(-C / 2 - 1.04, 0.08, -0.75), v(-C / 2 + 0.25, 0.08, -0.75), 0.012, mat.tuboNevoa);
 cano(v(-C / 2 + 0.25, 0.08, -0.75), v(-C / 2 + 0.25, Y_NEVOA, -0.75), 0.012, mat.tuboNevoa);
 cano(v(-C / 2 + 0.25, Y_NEVOA, Z_NEVOA[0]), v(-C / 2 + 0.25, Y_NEVOA, Z_NEVOA[1]), 0.012, mat.tuboNevoa);
@@ -426,58 +454,66 @@ for (let k = 0; k < 4; k++) malha(new THREE.CylinderGeometry(0.12, 0.12, 0.035, 
 const mFora = marcador(FORA.x, 2.2, FORA.z);
 pintar(mFora, 'roxo');
 
-// --- rótulos (HTML presos a pontos da cena) -------------------------------------------
-function rotulo(x, y, z) {
-  const div = document.createElement('div');
-  div.className = 'rotulo';
-  const obj = new CSS2DObject(div);
-  obj.position.set(x, y, z);
-  obj.center.set(0.5, 1);                            // a ponta de baixo do rótulo fica no ponto
-  cena.add(obj);
-  return div;
+// arbustos do lote na frente, como na versão SVG
+for (const [x, z] of [[-8.5, 3.2], [-8, 4.4], [-7.2, 5.2]]) {
+  malha(new THREE.SphereGeometry(0.35, 20, 14), mat.arbusto, x, 0.35, z);
 }
-const rot = {
-  dht: rotulo(DHT.x, 1.82, DHT.z),
-  solo: rotulo(SOLO.x, ALT + 0.42, SOLO.z),
-  bh: rotulo(BH.x, 1.48, BH.z),
-  bhTeto: rotulo(BH_TETO.x, H_CUMEEIRA + 0.42, 0),
-  lampadas: rotulo(-4.7, Y_LED - 0.1, CAMAS[0]),
-  nevoa: rotulo(-C / 2 - 1.15, 0.3, -0.75),         // na bomba da névoa, como a da aspersão
-  vent: rotulo(XE, EXAUSTOR.y + 0.62, 0),
-  bomba: rotulo(-C / 2 - 0.65, 0.3, CAMAS[0] - 0.12),
-  caixa: rotulo(CAIXA.x, CAIXA.h + 0.8, CAIXA.z),
-  esp: rotulo(-C / 2 + 0.06, 1.5, 1.55),
-  fora: rotulo(FORA.x, 2.32, FORA.z),
-};
 
-// rótulos que se encostam na tela sobem até ficar livres (refeito 5 vezes por segundo)
-const todosRotulos = Object.values(rot);
-let proximaArrumacao = 0;
-function arrumarRotulos(agora) {
-  if (agora < proximaArrumacao) return;
-  proximaArrumacao = agora + 0.2;
-  const caixas = todosRotulos.map((d) => {
-    const r = d.getBoundingClientRect(), sobe = Number(d.dataset.sobe || 0);
-    return { d, x0: r.left, x1: r.right, y0: r.top + sobe, y1: r.bottom + sobe, sobe: 0, ok: r.width > 0 };
-  }).filter((c) => c.ok).sort((a, b) => b.y1 - a.y1);   // de baixo para cima
-  const postas = [];
-  for (const c of caixas) {
-    for (let volta = 0; volta < 8; volta++) {
-      const bate = postas.find((o) => c.x0 < o.x1 + 4 && c.x1 > o.x0 - 4 &&
-                                      c.y0 - c.sobe < o.y1 - o.sobe + 4 && c.y1 - c.sobe > o.y0 - o.sobe - 4);
-      if (!bate) break;
-      c.sobe = c.y1 - (bate.y0 - bate.sobe) + 4;
-    }
-    postas.push(c);
-    c.d.dataset.sobe = c.sobe;
-    c.d.style.marginTop = `${-c.sobe}px`;
+// --- cartões: os mesmos da versão SVG, em duas colunas fixas, com uma linha até o objeto ----
+// A ordem e os pontos de ligação são os da versão SVG (svg.html: LUGAR e ANCORAS).
+const ESQUERDA = ['bh', 'lampadas', 'caixa', 'bomba', 'esp', 'nevoa'];
+const DIREITA = ['vent', 'teto', 'dht', 'fora', 'solo'];
+const ANCORAS = {
+  bh: v(BH.x, 1.4, BH.z), lampadas: v(-2, Y_LED, CAMAS[2]), caixa: v(CAIXA.x, CAIXA.base + CAIXA.h + 0.45, CAIXA.z),
+  bomba: v(-C / 2 - 1.15, 0.32, CAMAS[0] - 0.12), esp: v(-C / 2 + 0.06, 1.5, 1.55), nevoa: v(-C / 2 - 1.15, 0.27, -0.75),
+  vent: v(XE, EXAUSTOR.y + 0.55, 0), teto: v(BH_TETO.x, H_CUMEEIRA + 0.38, 0), dht: v(DHT.x, 1.7, DHT.z),
+  fora: v(FORA.x, 2.2, FORA.z), solo: v(SOLO.x, ALT + 0.35, SOLO.z),
+};
+const SVGNS = 'http://www.w3.org/2000/svg';
+const ligacoes = document.getElementById('ligacoes');
+const rot = {};
+for (const [lista, coluna] of [[ESQUERDA, 'col-esq'], [DIREITA, 'col-dir']]) {
+  for (const nome of lista) {
+    const div = document.createElement('div');
+    div.className = 'cartao';
+    div.innerHTML = '<div class="c-faixa"></div><div class="c-tit"></div>' +
+                    '<div class="c-val"><i class="c-bola"></i><span></span></div><div class="c-det"></div>';
+    document.getElementById(coluna).appendChild(div);
+    const linha = document.createElementNS(SVGNS, 'polyline');
+    const ponta = document.createElementNS(SVGNS, 'circle');
+    ponta.setAttribute('r', 3);
+    ligacoes.append(linha, ponta);
+    rot[nome] = { div, linha, ponta, esquerda: coluna === 'col-esq', ancora: ANCORAS[nome],
+                  faixa: div.children[0], tit: div.children[1], bola: div.children[2].children[0],
+                  val: div.children[2].children[1], det: div.children[3] };
+  }
+}
+// a coluna da esquerda começa logo abaixo do quadro do título
+function posicionarColunas() {
+  document.getElementById('col-esq').style.top = `${document.getElementById('hud').getBoundingClientRect().bottom + 12}px`;
+}
+posicionarColunas();
+
+// a cada quadro: projeta o ponto 3D na tela e liga o cartão a ele (cotovelo de 24 px, como no SVG)
+const projetado = new THREE.Vector3();
+function desenharLigacoes() {
+  for (const c of Object.values(rot)) {
+    projetado.copy(c.ancora).project(camera);
+    const visivel = projetado.z < 1 && Math.abs(projetado.x) < 1.2 && Math.abs(projetado.y) < 1.2;
+    c.linha.style.display = c.ponta.style.display = visivel ? '' : 'none';
+    if (!visivel) continue;
+    const ax = (projetado.x + 1) / 2 * innerWidth, ay = (1 - projetado.y) / 2 * innerHeight;
+    const r = c.div.getBoundingClientRect();
+    const bx = c.esquerda ? r.right : r.left, by = r.top + r.height / 2, cx = bx + (c.esquerda ? 24 : -24);
+    c.linha.setAttribute('points', `${bx},${by} ${cx},${by} ${ax.toFixed(1)},${ay.toFixed(1)}`);
+    c.ponta.setAttribute('cx', ax.toFixed(1));
+    c.ponta.setAttribute('cy', ay.toFixed(1));
   }
 }
 
 // --- dados: api/estado a cada 5 s -------------------------------------------------------
 const num = (x, casas = 1) => x == null ? '—' :
   Number(x).toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas });
-const bola = (nome) => `<i style="background:${CSS[nome]}"></i>`;
 const escapar = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function corTemperatura(t, e) {
@@ -496,10 +532,12 @@ function corVpd(x) {
   if (x < VPD_FAIXA[1]) return 'verde';
   return x < VPD_FAIXA[2] ? 'laranja' : 'vermelho';
 }
-function preencher(div, cor, titulo, valor, detalhe = '') {
-  div.style.borderTopColor = CSS[cor];
-  div.innerHTML = `<b>${titulo}</b><div class="v">${bola(cor)}${valor}</div>` +
-                  (detalhe ? `<div class="s">${detalhe}</div>` : '');
+function preencher(c, cor, titulo, valor, detalhe = '') {     // o mesmo cartão da versão SVG
+  c.faixa.style.background = CSS[cor];
+  c.bola.style.background = CSS[cor];
+  c.tit.textContent = titulo;
+  c.val.textContent = valor;
+  c.det.textContent = detalhe;
 }
 
 let alvoLuz = 1, luzAtual = 1, alvoGiro = 0, giro = 0, bombaLigada = false, alvoAgua = 0.95, nivel = 0.95;
@@ -518,7 +556,7 @@ function aplicar(estado) {
   const ct = corTemperatura(t, e), cv = corVpd(vpd), cs = corSolo(solo, e);
   pintar(mDht, ct);
   preencher(rot.dht, ct, 'DHT22 · ar', `${num(t)} °C`,
-            `UR ${h == null ? '—' : num(h * 100, 0)} % · ${bola(cv)}VPD ${num(vpd, 2)} kPa`);
+            `UR ${h == null ? '—' : num(h * 100, 0)} % · VPD ${num(vpd, 2)} kPa (${cv === 'verde' ? 'na faixa' : 'fora da faixa'})`);
   pintar(mSolo, cs);
   preencher(rot.solo, cs, 'Sensor de solo', `${num(solo)} %`,
             `aspersão liga < ${e.irrigationOnSoilMoisture} % · desliga ≥ ${e.irrigationOffSoilMoisture} %`);
@@ -530,7 +568,7 @@ function aplicar(estado) {
   pintar(mBh, cb);
   preencher(rot.bh, cb, 'BH1750 · dentro', `${num(lux == null ? null : lux / 1000)} klx`,
             lampadasLigadas ? (dia ? 'sol + lâmpadas' : 'lâmpadas') : dia ? 'sol · entra no DLI' : 'noite');
-  preencher(rot.bhTeto, 'roxo', 'BH1750 · teto (lá fora)', `${num(luxFora == null ? null : luxFora / 1000)} klx`,
+  preencher(rot.teto, 'roxo', 'BH1750 · teto (lá fora)', `${num(luxFora == null ? null : luxFora / 1000)} klx`,
             dia ? 'só o sol · decide as lâmpadas' : 'noite');
   alvoLuz = ceuLux == null ? 1 : Math.min(1, Math.max(0, ceuLux / LUX_SOL));
 
@@ -545,6 +583,7 @@ function aplicar(estado) {
 
   const ventOn = no.fanState === 'ON';
   alvoGiro = ventOn ? 16 : 0;
+  mat.paVent.color.setHex(ventOn ? COR.verde : COR.cinza);          // pás verdes ligado, cinza desligado
   preencher(rot.vent, ventOn ? 'verde' : 'cinza', `Ventilador · ${num(no.fanRatedPower, 0)} W`,
             ventOn ? 'Ligado' : 'Desligado', `liga ≥ ${e.fanOnTemperature} °C · desliga ≤ ${e.fanOffTemperature} °C`);
 
@@ -557,7 +596,7 @@ function aplicar(estado) {
             `${bombaLigada ? 'Ligada' : noMinimo ? 'Bloqueada' : 'Desligada'} · ${num(no.waterFlow)} L/min`,
             noMinimo ? `caixa abaixo de ${num(minimo, 0)} L: não roda a seco`
               : bombaLigada && no.waterFlow != null && no.waterFlow < VAZAO_BAIXA
-                ? 'vazão baixa: filtro ou cano entupido?' : '');
+                ? 'vazão baixa: filtro ou cano entupido?' : 'medidor de vazão no cano');
 
   const fracaoCaixa = litros == null ? 0 : Math.min(1, Math.max(0, litros / capacidade));
   const cc = litros == null ? 'cinza' : noMinimo ? 'vermelho' : fracaoCaixa < RESERVA ? 'laranja' : 'verde';
@@ -566,12 +605,10 @@ function aplicar(estado) {
             `${num(fracaoCaixa * 100, 0)} % · ${noMinimo ? 'bomba bloqueada' : 'ultrassom na tampa'}`);
   alvoAgua = fracaoCaixa;
 
-  ultimaMedida = no.TimeInstant ? new Date(no.TimeInstant).toLocaleTimeString('pt-BR') : null;
-  rot.esp.style.borderTopColor = CSS.verde;
-  rot.esp.innerHTML = `<b>ESP32-001 · nó</b><div class="s">${ultimaMedida ? 'medida das ' + ultimaMedida : 'sem medidas ainda'}</div>`;
+  ultimaMedida = no.TimeInstant ? new Date(no.TimeInstant) : null;   // o cartão da ESP32 é feito em mostrarStatus
   led.material.emissiveIntensity = 3;
 
-  preencher(rot.fora, 'roxo', `Lá fora · ${escapar(clima.source || 'sem leitura')}`, `${num(clima.temperature)} °C`,
+  preencher(rot.fora, 'roxo', `Lá fora · ${clima.source || 'sem leitura'}`, `${num(clima.temperature)} °C`,
             `UR ${clima.relativeHumidity == null ? '—' : num(clima.relativeHumidity * 100, 0)} %`);
 
   if (primeira) {                                   // ao abrir a página, já começa no estado certo
@@ -592,9 +629,15 @@ function mostrarStatus() {
     el.innerHTML = `<span class="ponto" style="background:${CSS.laranja}"></span>A ESP32 ainda não mandou medidas. ` +
                    `Rode <b>bash estufa/subir.sh</b>.`;
   } else if (ultimaResposta) {
-    const s = Math.round((Date.now() - ultimaResposta) / 1000);
-    el.innerHTML = `<span class="ponto" style="background:${CSS.verde}"></span>Orion respondeu há ${s} s` +
-                   (ultimaMedida ? ` · medida das ${ultimaMedida}` : '');
+    // idade da medida: verde até 15 s, laranja até 60 s, vermelho depois (os limiares do painel e da versão SVG)
+    const idade = ultimaMedida ? Math.max(0, Math.round((Date.now() - ultimaMedida) / 1000)) : null;
+    const c = idade == null ? 'cinza' : idade < 15 ? 'verde' : idade < 60 ? 'laranja' : 'vermelho';
+    led.material.color.setHex(COR[c]);
+    led.material.emissive.setHex(COR[c]);
+    preencher(rot.esp, c, 'ESP32-001 · nó', idade == null ? 'sem medidas' : `medida há ${idade} s`,
+              ultimaMedida ? `às ${ultimaMedida.toLocaleTimeString('pt-BR')} · publica a cada 5 s` : '');
+    el.innerHTML = `<span class="ponto" style="background:${CSS[c]}"></span>Orion respondeu há ` +
+                   `${Math.round((Date.now() - ultimaResposta) / 1000)} s`;
   }
 }
 
@@ -624,8 +667,8 @@ link.href = location.host.includes('-3003.')
 // --- animação ------------------------------------------------------------------------------
 const relogio = new THREE.Clock();
 function aplicarLuz(f) {
-  sol.intensity = 0.12 + 2.5 * f;
-  ceu.intensity = 0.25 + 0.75 * f;
+  sol.intensity = 0.7 + 1.9 * f;            // à noite escurece, mas a estufa continua visível (como na versão SVG)
+  ceu.intensity = 0.6 + 0.4 * f;
   cena.background.copy(CEU_NOITE).lerp(CEU_DIA, f);
   cena.fog.color.copy(cena.background);
 }
@@ -637,7 +680,7 @@ renderer.setAnimationLoop(() => {
   nivel += (alvoAgua - nivel) * Math.min(1, dt * 1.5);
   const hAgua = Math.max(0.005, CAIXA.hAgua * nivel);
   agua.scale.y = hAgua;
-  agua.position.y = 0.02 + hAgua / 2;
+  agua.position.y = CAIXA.base + 0.02 + hAgua / 2;
   rotor.rotation.x -= giro * dt;
   mat.tubo.emissiveIntensity = bombaLigada ? 0.55 + 0.35 * Math.sin(t * 5) : Math.max(0, mat.tubo.emissiveIntensity - dt);
   luzBomba.material.emissiveIntensity = bombaLigada ? 1.8 : 0.05;
@@ -654,14 +697,13 @@ renderer.setAnimationLoop(() => {
   for (const m of marcadores) m.scale.setScalar(1 + 0.12 * Math.sin(t * 3 + m.position.x));
   controles.update();
   renderer.render(cena, camera);
-  camadaRotulos.render(cena, camera);
-  arrumarRotulos(t);
+  desenharLigacoes();
 });
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
-  camadaRotulos.setSize(innerWidth, innerHeight);
+  posicionarColunas();
   nevoa.material.uniforms.escala.value = escalaPontos();
 });
