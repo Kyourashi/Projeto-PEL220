@@ -32,6 +32,11 @@ import time
 import urllib.error
 import urllib.request
 
+# No Windows (Git Bash/PowerShell) a saida pode estar em cp1252, que nao tem os simbolos dos avisos: forca UTF-8.
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 ORION = "http://localhost:1026"
 IOTA = "http://localhost:4041"
 TENANT = {"fiware-service": "estufa", "fiware-servicepath": "/"}
@@ -122,7 +127,7 @@ esperar("IoT Agent", f"{IOTA}/iot/about")
 esperar("Cygnus", "http://localhost:5080/v1/version")
 
 print("1. A estufa no Orion (tenant estufa)")
-estufa = json.loads((MODELO / "exemplos" / "AgriGreenhouse.json").read_text())
+estufa = json.loads((MODELO / "exemplos" / "AgriGreenhouse.json").read_text(encoding="utf-8"))
 s, r, _ = req("POST", f"{ORION}/v2/op/update", {"actionType": "append", "entities": [estufa]})
 passo("AgriGreenhouse:001 criada/atualizada (204)", s == 204, r)
 
@@ -136,9 +141,9 @@ passo("nenhum registro do clima no tenant estufa", not do_clima,
       "gravação juntos, o Orion mistura as fontes (o gravado sai do Orion; o que falta, do provedor)")
 
 print("3. A ESP32 da estufa no IoT Agent")
-s, r, _ = req("POST", f"{IOTA}/iot/services", json.loads((MODELO / "provisionamento" / "grupo.json").read_text()))
+s, r, _ = req("POST", f"{IOTA}/iot/services", json.loads((MODELO / "provisionamento" / "grupo.json").read_text(encoding="utf-8")))
 passo("grupo de serviço (201, ou 409 se já existe)", s in (201, 409), r)
-provisionamento = json.loads((MODELO / "provisionamento" / "dispositivo.json").read_text())
+provisionamento = json.loads((MODELO / "provisionamento" / "dispositivo.json").read_text(encoding="utf-8"))
 arquivo = provisionamento["devices"][0]
 s, atual, _ = req("GET", f"{IOTA}/iot/devices/{arquivo['device_id']}")
 if s == 200 and essencia(atual) == essencia(arquivo):

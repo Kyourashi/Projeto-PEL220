@@ -42,6 +42,11 @@ import time
 import urllib.error
 import urllib.request
 
+# No Windows (Git Bash/PowerShell) a saida pode estar em cp1252, que nao tem os simbolos dos avisos: forca UTF-8.
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 ORION = "http://localhost:1026"
 IOTA = "http://localhost:4041"
 TENANT = {"fiware-service": "estufa_teste", "fiware-servicepath": "/"}   # não é o tenant estufa
@@ -121,15 +126,15 @@ def conferir(eid):
 
 
 print("1. WeatherObserved e AgriGreenhouse no Orion (criadas pela aplicação)")
-clima = json.loads((AQUI / "exemplos" / "WeatherObserved.json").read_text())
-estufa = json.loads((AQUI / "exemplos" / "AgriGreenhouse.json").read_text())
+clima = json.loads((AQUI / "exemplos" / "WeatherObserved.json").read_text(encoding="utf-8"))
+estufa = json.loads((AQUI / "exemplos" / "AgriGreenhouse.json").read_text(encoding="utf-8"))
 s, _ = req("POST", f"{ORION}/v2/op/update", {"actionType": "append", "entities": [clima, estufa]})
 teste("criadas/atualizadas (204)", s == 204, s)
 
 print("2. Provisionamento no IoT Agent (chave e device_id de teste)")
-grupo = json.loads((AQUI / "provisionamento" / "grupo.json").read_text())
+grupo = json.loads((AQUI / "provisionamento" / "grupo.json").read_text(encoding="utf-8"))
 grupo["services"][0]["apikey"] = APIKEY
-provisionamento = json.loads((AQUI / "provisionamento" / "dispositivo.json").read_text())
+provisionamento = json.loads((AQUI / "provisionamento" / "dispositivo.json").read_text(encoding="utf-8"))
 dispositivo = provisionamento["devices"][0]
 dispositivo.update(apikey=APIKEY, device_id=DEVICE_ID)
 s, _ = req("POST", f"{IOTA}/iot/services", grupo)
@@ -211,7 +216,8 @@ if "AgriGreenhouse" in lidos:
               g.get(nome))
 
 for tipo, e in lidos.items():
-    (AQUI / "exemplos" / f"{tipo}.lido.json").write_text(json.dumps(e, indent=2, ensure_ascii=False) + "\n")
+    (AQUI / "exemplos" / f"{tipo}.lido.json").write_text(json.dumps(e, indent=2, ensure_ascii=False) + "\n",
+                                                         encoding="utf-8", newline="\n")
 
 print(f"\n{'OK' if falhas == 0 else 'FALHOU'}: {total} verificações, {falhas} falha(s)")
 sys.exit(1 if falhas else 0)

@@ -22,8 +22,8 @@ MODELO = AQUI.parent.parent / "modelo-dados"
 # Os números do painel vêm do modelo de dados, não são digitados aqui:
 #   limites de controle  → exemplos/AgriGreenhouse.json
 #   potências e vazão    → provisionamento/dispositivo.json (atributos estáticos da ESP32)
-ESTUFA = json.loads((MODELO / "exemplos" / "AgriGreenhouse.json").read_text())
-NO = json.loads((MODELO / "provisionamento" / "dispositivo.json").read_text())["devices"][0]
+ESTUFA = json.loads((MODELO / "exemplos" / "AgriGreenhouse.json").read_text(encoding="utf-8"))
+NO = json.loads((MODELO / "provisionamento" / "dispositivo.json").read_text(encoding="utf-8"))["devices"][0]
 NOMINAL = {a["name"]: a["value"] for a in NO["static_attributes"] if a["type"] == "Number"}
 LIGA_VENT, DESLIGA_VENT = ESTUFA["fanOnTemperature"]["value"], ESTUFA["fanOffTemperature"]["value"]
 LIGA_BOMBA, DESLIGA_BOMBA = ESTUFA["irrigationOnSoilMoisture"]["value"], ESTUFA["irrigationOffSoilMoisture"]["value"]
@@ -511,5 +511,5 @@ dashboard = {
     "panels": painel,
 }
 
-SAIDA.write_text(json.dumps(dashboard, indent=2, ensure_ascii=False) + "\n")
+SAIDA.write_text(json.dumps(dashboard, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
 print(f"gravado: {SAIDA} ({len(painel)} itens)")

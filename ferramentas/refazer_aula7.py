@@ -34,6 +34,11 @@ import time
 import urllib.error
 import urllib.request
 
+# No Windows (Git Bash/PowerShell) a saida pode estar em cp1252, que nao tem os simbolos dos avisos: forca UTF-8.
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 ORION = "http://localhost:1026"
 IOTA = "http://localhost:4041"
 GRAFANA = "http://localhost:3000"

@@ -8,6 +8,7 @@
 #  Para no primeiro erro e mostra onde foi.
 # =================================================================================
 set -e
+export PYTHONUTF8=1   # Windows: Python em UTF-8 (sem isso o configurar.py quebra ao imprimir no Git Bash)
 cd "$(dirname "$0")/../fiware"
 BUILD="--build"
 # Python: python3 no Linux e no WSL; no Windows (Git Bash) costuma ser python ou py.
