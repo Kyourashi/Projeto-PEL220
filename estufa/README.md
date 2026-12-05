@@ -44,6 +44,10 @@ O painel do Grafana mostra o **passado** (MySQL). A página `http://localhost:30
 
 **No Codespace:** aba **Portas** → **Adicionar Porta** → `3003`, se ela não estiver na lista. O `subir.sh` mostra o link no fim.
 
+### Versão leve (SVG)
+
+`http://localhost:3003/svg` mostra a mesma estufa em vista isométrica, desenhada em SVG, sem Three.js nem WebGL (≈ 27 KB contra ≈ 811 KB da 3D). Mesmos dados, cores, limites e cartões; a caixa d'água fica numa torre de madeira de 2,2 m, transparente para ver o nível. O link "Versão leve (SVG)" na página 3D leva até ela, e "Ver em 3D" volta. Arquivo: `estufa_3d/web/svg.html`.
+
 ## Como subir (Codespace ou máquina com Docker)
 
 **Jeito mais fácil**, da raiz do repositório:

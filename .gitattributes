@@ -1,0 +1,7 @@
+# Finais de linha LF em tudo: no Windows, o Git trocaria por CRLF e o bash
+# (subir.sh) e os arquivos montados nos contêineres (mosquitto.conf etc.) quebrariam.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.pdf binary
+*.svg text eol=lf

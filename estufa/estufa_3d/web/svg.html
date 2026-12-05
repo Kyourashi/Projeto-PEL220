@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Estufa 001 · versão leve (SVG) · PEL220</title>
+<link rel="icon" href="data:,">
+<!--
+  PEL220 - Estufa em vista isométrica, só SVG (sem Three.js nem WebGL): a versão leve da página 3D.
+  Lê api/estado a cada 5 s (Device, AgriGreenhouse e WeatherObserved do Orion, tenant estufa) e mostra:
+    - os sensores com um ponto colorido pelas faixas da alface e um cartão com o valor;
+    - o ventilador gira (fanState); as barras de LED acendem (lampState);
+    - os aspersores molham os canteiros (pumpState); a terra escurece com a umidade (soilMoisture);
+    - a névoa sai dos bicos (mistState); a água sobe e desce na caixa (tankWaterVolume);
+    - a cena escurece à noite (BH1750 do teto).
+  Cores e limites iguais aos da página 3D; os limites vêm da AgriGreenhouse no Orion.
+-->
+<style>
+  :root { --fundo: #1c3320; --texto: #e6e9ee; --fraco: #9aa4b2; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--texto); overflow: hidden;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Liberation Sans", sans-serif; }
+  svg { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .painel { position: fixed; z-index: 2; background: rgba(17, 18, 23, 0.86); border-radius: 10px;
+    padding: 10px 13px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35); }
+  #hud { top: 12px; left: 12px; max-width: 400px; }
+  #hud h1 { font-size: 17px; margin: 0 0 4px; font-weight: 650; }
+  #hud p { margin: 2px 0; font-size: 12.5px; color: #b9c2cf; line-height: 1.4; }
+  #links { top: 12px; right: 12px; font-size: 13px; padding: 9px 13px; }
+  #links a { color: #8ab8ff; text-decoration: none; }
+  .ponto { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: #8e8e8e; }
+  .legenda i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin: 0 3px 0 6px; }
+
+  /* cena */
+  .c-tit { font-size: 13px; fill: #c9d1dc; font-weight: 600; }
+  .c-val { font-size: 19px; fill: #fff; font-weight: 700; }
+  .c-det { font-size: 12px; fill: #9aa4b2; }
+  .marca { transform-box: fill-box; transform-origin: center; animation: pulso 2s ease-in-out infinite; }
+  @keyframes pulso { 50% { transform: scale(1.25); } }
+  .jato, .nuvem, .brilho-led, .luz-led { opacity: 0; transition: opacity .6s; }
+  .ligado .jato { animation: jato 1.1s ease-in-out infinite; }
+  @keyframes jato { 0%, 100% { opacity: .15; } 50% { opacity: .55; } }
+  .ligado .nuvem { animation: nuvem 2.6s ease-in-out infinite; }
+  @keyframes nuvem { 0%, 100% { opacity: .18; } 50% { opacity: .6; } }
+  .ligado .brilho-led { opacity: .9; }
+  .ligado .luz-led { opacity: .22; }
+  @media (prefers-reduced-motion: reduce) { .marca, .ligado .jato, .ligado .nuvem { animation: none; }
+    .ligado .jato, .ligado .nuvem { opacity: .45; } }
+</style>
+</head>
+<body>
+<svg id="svg" viewBox="-860 -500 1720 860" preserveAspectRatio="xMidYMid meet" role="img"
+     aria-label="Estufa em vista isométrica com o estado atual">
+  <defs>
+    <filter id="neon" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="7"/></filter>
+    <filter id="neon-fino" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3"/></filter>
+    <filter id="sombra" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="10"/></filter>
+    <radialGradient id="alface" cx="40%" cy="35%" r="70%">
+      <stop offset="0" stop-color="#b6e36a"/><stop offset=".6" stop-color="#6fbf3f"/><stop offset="1" stop-color="#3f8a2a"/>
+    </radialGradient>
+    <linearGradient id="caixa-corpo" x1="0" x2="1">
+      <stop offset="0" stop-color="#5d636c"/><stop offset=".5" stop-color="#8a919b"/><stop offset="1" stop-color="#4a4f57"/>
+    </linearGradient>
+  </defs>
+  <g id="chao"></g>
+  <g id="cena"></g>
+  <rect id="noite" x="-860" y="-500" width="1720" height="860" fill="#0a1424" opacity="0" pointer-events="none"/>
+  <g id="brilhos"></g>
+  <g id="cartoes"></g>
+</svg>
+
+<div id="hud" class="painel">
+  <h1>Estufa 001 · alface</h1>
+  <p>O <b>agora</b> da estufa, lido do Orion (tenant <b>estufa</b>) a cada 5 s. O passado está no painel do Grafana.</p>
+  <p class="legenda">Cores:<i style="background:#73bf69"></i>na faixa<i style="background:#5794f2"></i>abaixo<i
+     style="background:#ff9830"></i><i style="background:#f2495c"></i>acima<i style="background:#b877d9"></i>lá fora</p>
+  <p id="status"><span class="ponto"></span>conectando ao Orion…</p>
+</div>
+<div id="links" class="painel"><a href="./">Ver em 3D</a> &nbsp;·&nbsp; <a id="link-painel" href="#">Painel com o histórico →</a></div>
+
+<script>
+// --- faixas (as mesmas da página 3D) ----------------------------------------------------------
+const FRIO = 18, VPD_FAIXA = [0.45, 1.25, 1.5], LUX_SOL = 50000, NOITE_LUX = 500, RESERVA = 0.4, VAZAO_BAIXA = 12.5;
+const PADRAO = { fanOnTemperature: 24, fanOffTemperature: 22,
+                 irrigationOnSoilMoisture: 30, irrigationOffSoilMoisture: 45, irrigationMinTankVolume: 100,
+                 lampOnOutdoorIlluminance: 15000, lampOffOutdoorIlluminance: 20000,
+                 mistOnVaporPressureDeficit: 1.25, mistOffVaporPressureDeficit: 0.95 };
+const CSS = { verde: '#73bf69', azul: '#5794f2', laranja: '#ff9830', vermelho: '#f2495c', amarelo: '#fade2a',
+              cinza: '#8e8e8e', roxo: '#b877d9', ouro: '#f2cc0c', nevoa: '#3fb8af' };
+
+// --- projeção isométrica: x ao longo da estufa (10 m), y na largura (5 m), z para cima (m) ---------
+// O observador fica do lado da porta (x negativo) e da lateral y positiva, olhando de cima.
+const S = 60, C30 = Math.cos(Math.PI / 6);
+const P = (x, y, z = 0) => [(x + y) * C30 * S, (y - x) * 0.5 * S - z * S];
+const NS = 'http://www.w3.org/2000/svg';
+const $ = (id) => document.getElementById(id);
+function el(tag, at, pai) {
+  const n = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(at)) n.setAttribute(k, v);
+  if (pai) pai.appendChild(n);
+  return n;
+}
+const pontos = (lista) => lista.map((p) => P(...p).map((v) => v.toFixed(1)).join(',')).join(' ');
+const poli = (lista, at, pai) => el('polygon', { points: pontos(lista), ...at }, pai);
+const linha = (lista, at, pai) => el('polyline', { points: pontos(lista), fill: 'none', ...at }, pai);
+function caixa(x0, x1, y0, y1, z0, z1, cores, pai) {          // faces visíveis: topo, x0 (frente) e y1 (lateral)
+  const g = el('g', {}, pai);
+  poli([[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]], { fill: cores[1] }, g);
+  poli([[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]], { fill: cores[2] }, g);
+  const topo = poli([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], { fill: cores[0] }, g);
+  return { g, topo };
+}
+function cilindro(x, y, r, z0, z1, at, pai) {                  // cilindro vertical: elipse de cima + corpo
+  const [cx, cy0] = P(x, y, z0), [, cy1] = P(x, y, z1);
+  const rx = r * Math.SQRT2 * C30 * S, ry = r * Math.SQRT2 * 0.5 * S;
+  const g = el('g', {}, pai);
+  const corpo = el('path', { d: `M${cx - rx},${cy1} L${cx - rx},${cy0} A${rx},${ry} 0 0 0 ${cx + rx},${cy0} L${cx + rx},${cy1} Z`,
+                             fill: at.corpo }, g);
+  const tampa = el('ellipse', { cx, cy: cy1, rx, ry, fill: at.tampa, stroke: at.borda || 'none', 'stroke-width': 1.5 }, g);
+  return { g, corpo, tampa, rx, ry };
+}
+
+// --- chão: gramado verde-escuro, com o quadriculado de 1 m no lote ---------------------------------
+const chao = $('chao');
+el('rect', { x: -860, y: -500, width: 1720, height: 860, fill: '#1c3320' }, chao);
+poli([[-11, -7, 0], [10, -7, 0], [10, 7, 0], [-11, 7, 0]], { fill: '#24432a' }, chao);
+for (let x = -11; x <= 10; x += 1) linha([[x, -7, 0], [x, 7, 0]], { stroke: '#2b4f32', 'stroke-width': 1 }, chao);
+for (let y = -7; y <= 7; y += 1) linha([[-11, y, 0], [10, y, 0]], { stroke: '#2b4f32', 'stroke-width': 1 }, chao);
+poli([[-5.4, -2.9, 0], [5.4, -2.9, 0], [5.4, 2.9, 0], [-5.4, 2.9, 0]], { fill: '#000', opacity: .45, filter: 'url(#sombra)' }, chao);
+poli([[-5.15, -2.65, 0], [5.15, -2.65, 0], [5.15, 2.65, 0], [-5.15, 2.65, 0]], { fill: '#4a4d53' }, chao);
+
+function arbusto(x, y, pai) {
+  const [cx, cy] = P(x, y, 0.35);
+  el('ellipse', { cx: cx + 6, cy: cy + 20, rx: 26, ry: 10, fill: '#000', opacity: .35 }, pai);
+  el('circle', { cx, cy, r: 20, fill: 'url(#alface)', stroke: '#2f6b22', 'stroke-width': 1.5 }, pai);
+}
+
+// --- estufa: 10 × 5 m, parede 2,4 m, cumeeira 3,4 m ------------------------------------------------
+const C = 10, L = 5, HP = 2.4, HC = 3.4;
+const cena = $('cena');
+const FILME = { fill: 'rgba(190, 225, 255, 0.10)', stroke: 'rgba(215, 236, 255, 0.55)', 'stroke-width': 1.5 };
+const ARCO = { stroke: '#15171a', 'stroke-width': 3.5 };
+// fundo: lateral y = -2,5 e oitão x = +5 (com o ventilador)
+poli([[-5, -2.5, 0], [5, -2.5, 0], [5, -2.5, HP], [-5, -2.5, HP]], FILME, cena);
+poli([[5, -2.5, 0], [5, 2.5, 0], [5, 2.5, HP], [5, 0, HC], [5, -2.5, HP]], FILME, cena);
+for (let x = -5; x <= 5; x += 1.25) linha([[x, -2.5, 0], [x, -2.5, HP], [x, 0, HC]], ARCO, cena);
+linha([[5, 2.5, 0], [5, 2.5, HP], [5, 0, HC], [5, -2.5, HP]], ARCO, cena);
+// ventilador no oitão do fundo (pás giradas pelo script)
+const VENT = { x: C / 2 - 0.02, y: 0, z: 1.55, r: 0.45 };
+const noOitao = (u, v) => [VENT.x, VENT.y + u, VENT.z + v];
+poli([noOitao(-0.52, -0.52), noOitao(0.52, -0.52), noOitao(0.52, 0.52), noOitao(-0.52, 0.52)],
+     { fill: '#1b1d21', stroke: '#9aa4b2', 'stroke-width': 2 }, cena);
+const pas = [0, 1, 2, 3].map(() => el('polygon', { fill: '#8e8e8e' }, cena));
+const cubo = poli([noOitao(-0.06, -0.06), noOitao(0.06, -0.06), noOitao(0.06, 0.06), noOitao(-0.06, 0.06)], { fill: '#e6e9ee' }, cena);
+let anguloVent = 0, girando = false;
+function desenharPas() {
+  pas.forEach((p, k) => {
+    const a = anguloVent + k * Math.PI / 2;
+    const q = (r, d) => noOitao(r * Math.cos(a + d), r * Math.sin(a + d));
+    p.setAttribute('points', pontos([q(0.07, Math.PI / 2), q(VENT.r, 0.22), q(VENT.r, -0.12), q(0.07, -Math.PI / 2)]));
+  });
+}
+desenharPas();
+
+// canteiros: 8,4 × 1,0 × 0,25 m, centrados em y = -1,6, 0 e 1,6
+const CAMAS = [-1.6, 0, 1.6], X0 = -4.0, X1 = 4.4, LARG = 1.0, ALT = 0.25;
+const terras = [];
+const corredor = [[], [], []];                    // o que fica entre o canteiro i e o i + 1 (ordem de pintura)
+function canteiro(y) {
+  const { topo } = caixa(X0, X1, y - LARG / 2, y + LARG / 2, 0, ALT, ['#5a4230', '#6b4a2f', '#8f6440'], cena);
+  terras.push(topo);
+  const plantas = [];
+  for (const dy of [-0.25, 0.25]) for (let k = 0; k < 27; k++)
+    plantas.push([X0 + 0.16 + k * (X1 - X0 - 0.32) / 26 + (dy > 0 ? 0.08 : 0), y + dy]);
+  plantas.sort((a, b) => (a[1] - a[0]) - (b[1] - b[0]));
+  for (const [x, yy] of plantas) {
+    const [cx, cy] = P(x, yy, ALT + 0.1);
+    el('ellipse', { cx, cy, rx: 11, ry: 8, fill: 'url(#alface)', stroke: '#2f6b22', 'stroke-width': 1.2 }, cena);
+  }
+}
+function poste(x, y, z, cor, pai = cena) {
+  const [px, py0] = P(x, y, 0), [, py1] = P(x, y, z);
+  el('line', { x1: px, y1: py0, x2: px, y2: py1, stroke: '#9aa4b2', 'stroke-width': 3 }, pai);
+  el('rect', { x: px - 6, y: py1 - 7, width: 12, height: 9, rx: 2, fill: cor }, pai);
+}
+canteiro(CAMAS[0]);
+poste(1.4, -0.8, 1.45, '#e6e9ee');                 // DHT22, no corredor entre os canteiros 1 e 2
+poste(-2.4, -0.8, 1.15, '#244b8a');                // BH1750 de dentro
+canteiro(CAMAS[1]);
+canteiro(CAMAS[2]);
+poste(2.6, 1.6, 0.42, '#1b1d21');                  // sensor de solo, no canteiro da frente
+
+// linhas no alto: LED sobre o canteiro, aspersão ao lado e névoa nos corredores
+const Z_LED = 2.1, Z_ASP = 2.25, Z_NEVOA = 2.3;
+const X_ASP = [-3.15, -1.05, 1.05, 3.15].map((d) => 0.2 + d), X_BICOS = [-4, -2, 0, 2, 4];
+const gLed = el('g', {}, cena), gAsp = el('g', {}, cena), gNevoa = el('g', {}, cena);
+const barrasLed = [], linhasAsp = [];
+for (const y of CAMAS) {
+  poli([[X0 + 0.1, y - 0.45, ALT + 0.02], [X1 - 0.1, y - 0.45, ALT + 0.02], [X1 - 0.1, y + 0.45, ALT + 0.02], [X0 + 0.1, y + 0.45, ALT + 0.02]],
+       { fill: '#ffd96a', class: 'luz-led' }, gLed);
+  barrasLed.push(linha([[X0 + 0.2, y, Z_LED], [X1 - 0.2, y, Z_LED]], { stroke: '#3a3e45', 'stroke-width': 6, 'stroke-linecap': 'round' }, gLed));
+  linhasAsp.push(linha([[-4.9, y + 0.3, Z_ASP], [X1 - 0.2, y + 0.3, Z_ASP]], { stroke: '#2b3036', 'stroke-width': 3 }, gAsp));
+  for (const x of X_ASP) {
+    poli([[x, y + 0.3, Z_ASP - 0.05], [x - 0.45, y - 0.1, ALT + 0.15], [x + 0.45, y + 0.7, ALT + 0.15]],
+         { fill: '#8fd0ff', class: 'jato' }, gAsp);
+    const [cx, cy] = P(x, y + 0.3, Z_ASP - 0.05);
+    el('circle', { cx, cy, r: 3.5, fill: '#cfe8ff' }, gAsp);
+  }
+}
+for (const y of [-0.8, 0.8]) {
+  linha([[-4.6, y, Z_NEVOA], [4.4, y, Z_NEVOA]], { stroke: '#2f6f6a', 'stroke-width': 2.5, 'stroke-dasharray': '7 6' }, gNevoa);
+  for (const x of X_BICOS) {
+    const [cx, cy] = P(x, y, Z_NEVOA - 0.35);
+    el('ellipse', { cx, cy, rx: 46, ry: 26, fill: '#e8fbf9', class: 'nuvem', filter: 'url(#neon)' }, gNevoa);
+    const [bx, by] = P(x, y, Z_NEVOA);
+    el('circle', { cx: bx, cy: by, r: 3, fill: CSS.nevoa }, gNevoa);
+  }
+}
+// cano da bomba: sobe na parede da frente e distribui para as três linhas de aspersão
+const canoDentro = linha([[-4.9, -1.72, 0.12], [-4.9, -1.72, Z_ASP], [-4.9, 1.9, Z_ASP]], { stroke: '#2b3036', 'stroke-width': 5 }, cena);
+
+// frente: lateral y = +2,5 e oitão x = -5 (com a porta), filme por cima de tudo que está dentro
+poli([[-5, 2.5, 0], [5, 2.5, 0], [5, 2.5, HP], [-5, 2.5, HP]], FILME, cena);
+poli([[-5, -2.5, 0], [-5, 2.5, 0], [-5, 2.5, HP], [-5, 0, HC], [-5, -2.5, HP]], FILME, cena);
+poli([[-5, -0.6, 0], [-5, 0.6, 0], [-5, 0.6, 2.1], [-5, -0.6, 2.1]], { fill: 'rgba(20, 22, 26, 0.55)', stroke: '#9aa4b2', 'stroke-width': 2 }, cena);
+const esp = caixa(-5.06, -5.0, 1.45, 1.65, 1.35, 1.65, ['#2a6b4a', '#1d4d36', '#256043'], cena);   // ESP32 na parede
+for (let x = -5; x <= 5; x += 1.25) linha([[x, 0, HC], [x, 2.5, HP], [x, 2.5, 0]], ARCO, cena);
+linha([[-5, 2.5, 0], [-5, 2.5, HP], [-5, 0, HC], [-5, -2.5, HP], [-5, -2.5, 0]], ARCO, cena);
+// telhado: as duas águas, em filme
+poli([[-5, -2.5, HP], [5, -2.5, HP], [5, 0, HC], [-5, 0, HC]], { ...FILME, fill: 'rgba(190, 225, 255, 0.14)' }, cena);
+poli([[-5, 0, HC], [5, 0, HC], [5, 2.5, HP], [-5, 2.5, HP]], { ...FILME, fill: 'rgba(190, 225, 255, 0.18)' }, cena);
+linha([[-5, 2.5, HP], [5, 2.5, HP]], { stroke: '#d4ff3a', 'stroke-width': 10, opacity: .35, filter: 'url(#neon-fino)' }, cena);
+linha([[-5, 2.5, HP], [5, 2.5, HP]], { stroke: '#d4ff3a', 'stroke-width': 2.5 }, cena);
+linha([[-5, 0, HC], [5, 0, HC]], { stroke: '#15171a', 'stroke-width': 4 }, cena);
+poste(1.0, 0, HC + 0.12, '#244b8a');               // BH1750 do teto, do lado de fora do filme
+
+// --- lado de fora: caixa d'água, bomba, bomba da névoa e a estação do clima -------------------------
+// caixa d'água de madeira numa torre de 2,2 m (500 L: D 0,92 m, água até 0,75 m de altura)
+const CX = { x: -7.7, y: -2.6, r: 0.46, h: 0.95, base: 2.4 };   // à esquerda: não tampa as bombas
+const cano = linha([[CX.x + 0.2, CX.y + 0.2, CX.base], [CX.x + 0.2, CX.y + 0.2, 0.12], [-5.5, -1.72, 0.12], [-4.9, -1.72, 0.12]],
+                   { stroke: '#2b3036', 'stroke-width': 5 }, cena);
+const bomba = caixa(-5.62, -5.3, -1.86, -1.58, 0, 0.3, ['#3567b5', '#244b8a', '#2d5aa0'], cena);
+caixa(-6.3, -6.0, -0.9, -0.6, 0, 0.25, ['#3fb8af', '#2b8d86', '#34a39b'], cena);       // bomba da névoa
+el('ellipse', { cx: P(CX.x, CX.y)[0] + 30, cy: P(CX.x, CX.y)[1] + 8, rx: 70, ry: 26, fill: '#000', opacity: .45, filter: 'url(#neon-fino)' }, cena);
+const MADEIRA = { pe: '#7a3a1e', luz: '#9c4c28', sombra: '#5e2a14' };
+{ // torre: 4 pés inclinados (1,4 m no chão, 1,0 m no alto), travessas e X nas faces
+  const pe = (sx, sy, z) => { const a = 0.7 - 0.2 * z / 2.2; return [CX.x + sx * a, CX.y + sy * a, z]; };
+  const viga = (a, b, w, cor) => linha([a, b], { stroke: cor, 'stroke-width': w, 'stroke-linecap': 'round' }, cena);
+  const faces = [[[1, -1], [1, 1]], [[-1, -1], [1, -1]], [[-1, -1], [-1, 1]], [[-1, 1], [1, 1]]];   // fundo primeiro
+  for (const [[ax, ay], [bx, by]] of faces.slice(0, 2)) {
+    viga(pe(ax, ay, 0.2), pe(bx, by, 2.1), 4, MADEIRA.sombra); viga(pe(bx, by, 0.2), pe(ax, ay, 2.1), 4, MADEIRA.sombra);
+  }
+  viga(pe(1, -1, 0), pe(1, -1, 2.2), 8, MADEIRA.sombra);
+  for (const [sx, sy] of [[-1, -1], [1, 1], [-1, 1]]) viga(pe(sx, sy, 0), pe(sx, sy, 2.2), 8, MADEIRA.pe);
+  for (const [[ax, ay], [bx, by]] of faces.slice(2)) {
+    viga(pe(ax, ay, 0.2), pe(bx, by, 2.1), 5, MADEIRA.luz); viga(pe(bx, by, 0.2), pe(ax, ay, 2.1), 5, MADEIRA.luz);
+    viga(pe(ax, ay, 0.25), pe(bx, by, 0.25), 5, MADEIRA.pe); viga(pe(ax, ay, 2.05), pe(bx, by, 2.05), 5, MADEIRA.pe);
+  }
+  caixa(CX.x - 0.62, CX.x + 0.62, CX.y - 0.62, CX.y + 0.62, 2.2, CX.base, ['#a5582f', '#6e331a', '#874020'], cena);   // estrado
+}
+// o tanque: transparente, para ver a água subir e descer, com o ultrassom na tampa
+const z0 = CX.base, z1 = CX.base + CX.h;
+const tanqueAgua = cilindro(CX.x, CX.y, CX.r - 0.03, z0 + 0.02, z0 + 0.5, { corpo: 'rgba(62, 168, 255, 0.85)', tampa: '#7cc4ff' }, cena);
+cilindro(CX.x, CX.y, CX.r, z0, z1, { corpo: 'rgba(120, 128, 138, 0.45)', tampa: 'rgba(170, 178, 188, 0.35)', borda: '#c9d1dc' }, cena);
+{ const [ux, uy] = P(CX.x, CX.y, z1 + 0.04);
+  el('rect', { x: ux - 7, y: uy - 6, width: 14, height: 8, rx: 2, fill: '#1b1d21', stroke: '#9aa4b2', 'stroke-width': 1 }, cena); }
+// estação do clima
+const EST = { x: 3.6, y: 4.4 };
+el('ellipse', { cx: P(EST.x, EST.y)[0] + 10, cy: P(EST.x, EST.y)[1] + 4, rx: 26, ry: 11, fill: '#000', opacity: .45, filter: 'url(#neon-fino)' }, cena);
+poste(EST.x, EST.y, 1.8, '#e6e9ee');
+for (let k = 0; k < 4; k++) cilindro(EST.x, EST.y, 0.12, 1.8 + k * 0.06, 1.83 + k * 0.06, { corpo: '#c9d1dc', tampa: '#f2f4f7' }, cena);
+// arbustos do lote na frente, como no exemplo
+for (const [x, y] of [[-8.5, 3.2], [-8, 4.4], [-7.2, 5.2]]) arbusto(x, y, cena);
+
+// --- brilhos (acima do véu da noite): LED aceso, cano com água e os pontos dos sensores ---------------
+const brilhos = $('brilhos');
+const gBrilhoLed = el('g', {}, brilhos);
+for (const y of CAMAS) linha([[X0 + 0.2, y, Z_LED], [X1 - 0.2, y, Z_LED]],
+                             { stroke: '#ffe27a', 'stroke-width': 16, class: 'brilho-led', filter: 'url(#neon)' }, gBrilhoLed);
+const SENSORES = {
+  dht: [1.4, -0.8, 1.7], solo: [2.6, 1.6, 0.6], bh: [-2.4, -0.8, 1.4], teto: [1.0, 0, HC + 0.38],
+  caixa: [CX.x, CX.y, CX.base + CX.h + 0.45], fora: [EST.x, EST.y, 2.2],
+};
+const marcas = {};
+for (const [nome, p] of Object.entries(SENSORES)) {
+  const [cx, cy] = P(...p);
+  el('circle', { cx, cy, r: 9, fill: '#111', stroke: '#e6e9ee', 'stroke-width': 2 }, brilhos);
+  marcas[nome] = el('circle', { cx, cy, r: 6, fill: CSS.cinza, class: 'marca' }, brilhos);
+}
+
+// --- cartões (como os rótulos da página 3D), com uma linha até o ponto -------------------------------
+const ESQ = -846, DIR = 616, LARGURA = 230, ALTURA = 74;
+const ANCORAS = {
+  bh: SENSORES.bh, lampadas: [-2, 1.6, Z_LED], esp: [-5.03, 1.55, 1.5], caixa: SENSORES.caixa,
+  bomba: [-5.46, -1.72, 0.32], nevoa: [-6.15, -0.75, 0.27],
+  teto: SENSORES.teto, vent: [VENT.x, VENT.y, VENT.z + 0.55], dht: SENSORES.dht, fora: SENSORES.fora, solo: SENSORES.solo,
+};
+const LUGAR = {
+  bh: [ESQ, -340], lampadas: [ESQ, -255], caixa: [ESQ, -170], bomba: [ESQ, -85], esp: [ESQ, 0], nevoa: [ESQ, 85],
+  vent: [DIR, -440], teto: [DIR, -355], dht: [DIR, -270], fora: [DIR, -185], solo: [DIR, -100],
+};
+const cartoes = {};
+for (const [nome, [x, y]] of Object.entries(LUGAR)) {
+  const g = el('g', {}, $('cartoes'));
+  const [ax, ay] = P(...ANCORAS[nome]);
+  const bx = x < 0 ? x + LARGURA : x, by = y + ALTURA / 2;
+  el('polyline', { points: `${bx},${by} ${bx + (x < 0 ? 24 : -24)},${by} ${ax},${ay}`, fill: 'none',
+                   stroke: 'rgba(230, 233, 238, 0.45)', 'stroke-width': 1.5 }, g);
+  el('circle', { cx: ax, cy: ay, r: 3, fill: '#e6e9ee' }, g);
+  el('rect', { x, y, width: LARGURA, height: ALTURA, rx: 8, fill: 'rgba(17, 18, 23, 0.9)', stroke: '#2a2e35' }, g);
+  const faixa = el('rect', { x, y, width: LARGURA, height: 4, rx: 2, fill: CSS.cinza }, g);
+  const tit = el('text', { x: x + 11, y: y + 22, class: 'c-tit' }, g);
+  const bola = el('circle', { cx: x + 16, cy: y + 42, r: 5, fill: CSS.cinza }, g);
+  const val = el('text', { x: x + 27, y: y + 49, class: 'c-val' }, g);
+  const det = el('text', { x: x + 11, y: y + 66, class: 'c-det' }, g);
+  cartoes[nome] = { faixa, tit, bola, val, det };
+}
+function cartao(nome, cor, titulo, valor, detalhe = '') {
+  const c = cartoes[nome];
+  c.faixa.setAttribute('fill', CSS[cor]);
+  c.bola.setAttribute('fill', CSS[cor]);
+  c.tit.textContent = titulo;
+  c.val.textContent = valor;
+  c.det.textContent = detalhe;
+}
+
+// --- dados: api/estado a cada 5 s ------------------------------------------------------------------
+const num = (x, casas = 1) => x == null ? '—' :
+  Number(x).toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas });
+const mistura = (a, b, f) => {
+  const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const [x, y] = [p(a), p(b)];
+  return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * f).toString(16).padStart(2, '0')).join('');
+};
+const escapar = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function corTemperatura(t, e) { return t == null ? 'cinza' : t < FRIO ? 'azul' : t >= e.fanOnTemperature ? 'vermelho' : 'verde'; }
+function corSolo(m, e) {
+  return m == null ? 'cinza' : m < e.irrigationOnSoilMoisture ? 'vermelho' : m >= e.irrigationOffSoilMoisture ? 'azul' : 'verde';
+}
+function corVpd(x) {
+  return x == null ? 'cinza' : x < VPD_FAIXA[0] ? 'azul' : x < VPD_FAIXA[1] ? 'verde' : x < VPD_FAIXA[2] ? 'laranja' : 'vermelho';
+}
+const liga = (g, sim) => g.classList.toggle('ligado', sim);
+
+let ultimaResposta = 0, ultimaMedida = null, falha = null, semNo = false;
+
+function aplicar(estado) {
+  const no = estado.no || {}, clima = estado.clima || {};
+  const e = Object.assign({}, PADRAO, estado.estufa || {});
+  semNo = !estado.no;
+  const t = no.temperature, h = no.relativeHumidity, vpd = no.vaporPressureDeficit;
+  const solo = no.soilMoisture, lux = no.illuminance, luxFora = no.outdoorIlluminance;
+
+  const ct = corTemperatura(t, e), cs = corSolo(solo, e);
+  marcas.dht.setAttribute('fill', CSS[ct]);
+  cartao('dht', ct, 'DHT22 · ar', `${num(t)} °C`, `UR ${h == null ? '—' : num(h * 100, 0)} % · VPD ${num(vpd, 2)} kPa (${corVpd(vpd) === 'verde' ? 'na faixa' : 'fora da faixa'})`);
+  marcas.solo.setAttribute('fill', CSS[cs]);
+  cartao('solo', cs, 'Sensor de solo', `${num(solo)} %`, `aspersão liga < ${e.irrigationOnSoilMoisture} % · desliga ≥ ${e.irrigationOffSoilMoisture} %`);
+  const molhado = solo == null ? 0.5 : Math.min(1, Math.max(0, (solo - 25) / 25));
+  for (const r of terras) r.setAttribute('fill', mistura('#8a6a4c', '#3a2a1c', molhado));
+
+  const lampadas = no.lampState === 'ON';
+  const ceuLux = luxFora != null ? luxFora : (lux == null ? null : lux / 0.68);
+  const dia = ceuLux != null && ceuLux > NOITE_LUX;
+  const cb = lampadas ? 'ouro' : dia ? 'amarelo' : 'cinza';
+  marcas.bh.setAttribute('fill', CSS[cb]);
+  cartao('bh', cb, 'BH1750 · dentro', `${num(lux == null ? null : lux / 1000)} klx`,
+         lampadas ? (dia ? 'sol + lâmpadas' : 'lâmpadas') : dia ? 'sol · entra no DLI' : 'noite');
+  marcas.teto.setAttribute('fill', CSS.roxo);
+  cartao('teto', 'roxo', 'BH1750 · teto (lá fora)', `${num(luxFora == null ? null : luxFora / 1000)} klx`,
+         dia ? 'só o sol · decide as lâmpadas' : 'noite');
+  const f = ceuLux == null ? 1 : Math.min(1, Math.max(0, ceuLux / LUX_SOL));
+  $('noite').setAttribute('opacity', (0.55 * (1 - f)).toFixed(2));
+
+  liga(gLed, lampadas); liga(gBrilhoLed, lampadas);
+  for (const b of barrasLed) b.setAttribute('stroke', lampadas ? '#fff3b0' : '#3a3e45');
+  cartao('lampadas', lampadas ? 'ouro' : 'cinza', `Lâmpadas LED · ${num(no.lampRatedPower, 0)} W`, lampadas ? 'Ligadas' : 'Desligadas',
+         `ligam < ${num(e.lampOnOutdoorIlluminance / 1000, 0)} klx no teto · desligam > ${num(e.lampOffOutdoorIlluminance / 1000, 0)} klx`);
+
+  const nevoa = no.mistState === 'ON';
+  liga(gNevoa, nevoa);
+  cartao('nevoa', nevoa ? 'nevoa' : 'cinza', `Nebulização · ${num(no.mistRatedPower, 0)} W · ${num(no.mistFlowRate, 0)} L/h`,
+         nevoa ? 'Ligada' : 'Desligada', `liga VPD ≥ ${num(e.mistOnVaporPressureDeficit, 2)} · desliga ≤ ${num(e.mistOffVaporPressureDeficit, 2)} kPa`);
+
+  girando = no.fanState === 'ON';
+  for (const p of pas) p.setAttribute('fill', girando ? CSS.verde : '#8e8e8e');
+  cartao('vent', girando ? 'verde' : 'cinza', `Ventilador · ${num(no.fanRatedPower, 0)} W`, girando ? 'Ligado' : 'Desligado',
+         `liga ≥ ${e.fanOnTemperature} °C · desliga ≤ ${e.fanOffTemperature} °C`);
+
+  const capacidade = no.tankCapacity || 500, litros = no.tankWaterVolume, minimo = e.irrigationMinTankVolume;
+  const noMinimo = litros != null && litros < minimo;
+  const ligada = no.pumpState === 'ON';
+  liga(gAsp, ligada);
+  for (const l of [cano, canoDentro, ...linhasAsp]) l.setAttribute('stroke', ligada ? '#3ea8ff' : '#2b3036');
+  cartao('bomba', ligada ? 'azul' : noMinimo ? 'vermelho' : 'cinza', `Aspersão · bomba ${num(no.pumpRatedPower, 0)} W`,
+         `${ligada ? 'Ligada' : noMinimo ? 'Bloqueada' : 'Desligada'} · ${num(no.waterFlow)} L/min`,
+         noMinimo ? `caixa abaixo de ${num(minimo, 0)} L: não roda a seco`
+           : ligada && no.waterFlow != null && no.waterFlow < VAZAO_BAIXA ? 'vazão baixa: filtro ou cano entupido?' : 'medidor de vazão no cano');
+
+  const fracao = litros == null ? 0 : Math.min(1, Math.max(0, litros / capacidade));
+  const cc = litros == null ? 'cinza' : noMinimo ? 'vermelho' : fracao < RESERVA ? 'laranja' : 'verde';
+  marcas.caixa.setAttribute('fill', CSS[cc]);
+  const hAgua = Math.max(0.02, 0.9 * fracao);         // a água sobe e desce dentro do tanque
+  const [ax, ay0] = P(CX.x, CX.y, z0 + 0.02), [, ay1] = P(CX.x, CX.y, z0 + 0.02 + hAgua);
+  const { rx, ry } = tanqueAgua;
+  tanqueAgua.corpo.setAttribute('d', `M${ax - rx},${ay1} L${ax - rx},${ay0} A${rx},${ry} 0 0 0 ${ax + rx},${ay0} L${ax + rx},${ay1} Z`);
+  tanqueAgua.tampa.setAttribute('cy', ay1);
+  cartao('caixa', cc, `Caixa d'água · ${num(capacidade, 0)} L`, `${num(litros, 0)} L`,
+         `${num(fracao * 100, 0)} % · ${noMinimo ? 'bomba bloqueada' : 'ultrassom na tampa'}`);
+
+  marcas.fora.setAttribute('fill', CSS.roxo);
+  cartao('fora', 'roxo', `Lá fora · ${clima.source || 'sem leitura'}`, `${num(clima.temperature)} °C`,
+         `UR ${clima.relativeHumidity == null ? '—' : num(clima.relativeHumidity * 100, 0)} %`);
+
+  ultimaMedida = no.TimeInstant ? new Date(no.TimeInstant) : null;
+}
+
+function mostrarStatus() {
+  const s = $('status');
+  if (falha) {
+    s.innerHTML = `<span class="ponto" style="background:${CSS.vermelho}"></span>Sem resposta do Orion: ${escapar(falha)}`;
+  } else if (semNo) {
+    s.innerHTML = `<span class="ponto" style="background:${CSS.laranja}"></span>A ESP32 ainda não mandou medidas. Rode <b>bash estufa/subir.sh</b>.`;
+  } else if (ultimaResposta) {
+    // idade da medida: verde até 15 s, laranja até 60 s, vermelho depois (os limiares do painel)
+    const idade = ultimaMedida ? Math.max(0, Math.round((Date.now() - ultimaMedida) / 1000)) : null;
+    const c = idade == null ? 'cinza' : idade < 15 ? 'verde' : idade < 60 ? 'laranja' : 'vermelho';
+    esp.topo.setAttribute('fill', CSS[c]);
+    cartao('esp', c, 'ESP32-001 · nó', idade == null ? 'sem medidas' : `medida há ${idade} s`,
+           ultimaMedida ? `às ${ultimaMedida.toLocaleTimeString('pt-BR')} · publica a cada 5 s` : '');
+    s.innerHTML = `<span class="ponto" style="background:${CSS[c]}"></span>Orion respondeu há ` +
+                  `${Math.round((Date.now() - ultimaResposta) / 1000)} s`;
+  }
+}
+
+async function atualizar() {
+  try {
+    const resposta = await fetch('api/estado', { cache: 'no-store' });
+    const estado = await resposta.json();
+    if (!resposta.ok) throw new Error(estado.erro || `HTTP ${resposta.status}`);
+    aplicar(estado);
+    ultimaResposta = Date.now();
+    falha = null;
+  } catch (erro) {
+    falha = erro.message;
+  }
+  mostrarStatus();
+}
+atualizar();
+setInterval(atualizar, 5000);
+setInterval(mostrarStatus, 1000);
+
+// o ventilador só redesenha quando está ligado (fora isso, a página fica parada)
+let antes = performance.now();
+function quadro(agora) {
+  const dt = Math.min(0.05, (agora - antes) / 1000);
+  antes = agora;
+  if (girando) { anguloVent -= 9 * dt; desenharPas(); }
+  requestAnimationFrame(quadro);
+}
+requestAnimationFrame(quadro);
+
+$('link-painel').href = location.host.includes('-3003.')
+  ? `${location.protocol}//${location.host.replace('-3003.', '-3002.')}/`
+  : `${location.protocol}//${location.hostname}:3002/`;
+</script>
+</body>
+</html>

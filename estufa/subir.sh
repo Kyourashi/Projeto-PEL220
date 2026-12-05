@@ -10,6 +10,15 @@
 set -e
 cd "$(dirname "$0")/../fiware"
 BUILD="--build"
+# Python: python3 no Linux e no WSL; no Windows (Git Bash) costuma ser python ou py.
+# O python3 do Windows pode ser só um atalho da Microsoft Store, por isso testa se roda de verdade.
+PY=""
+for c in python3 python py; do
+  if command -v "$c" >/dev/null 2>&1 && "$c" -c "import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)" >/dev/null 2>&1; then
+    PY="$c"; break
+  fi
+done
+[ -n "$PY" ] || { echo "Python 3 não encontrado. Instale em https://www.python.org/downloads/"; exit 1; }
 [ "${SEM_BUILD:-}" = 1 ] && BUILD="--no-build"     # só para testes sem acesso ao PyPI
 
 echo "== 1/5 Parando a ESP32 e o gravador do clima (voltam depois do cadastro)"
@@ -21,7 +30,7 @@ docker compose up -d --wait iot-agent
 docker compose up -d --wait cygnus
 
 echo "== 3/5 Estufa, cadastro da ESP32 e subscrições"
-python3 ../estufa/configurar.py
+$PY ../estufa/configurar.py
 
 echo "== 4/5 ESP32, gravador do clima, painel e estufa em 3D"
 docker compose up -d $BUILD esp32-estufa
@@ -43,8 +52,10 @@ if [ -n "${CODESPACE_NAME:-}" ]; then
   DOMINIO="${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-app.github.dev}"
   echo "Painel:          https://${CODESPACE_NAME}-3002.${DOMINIO}"
   echo "Estufa em 3D:    https://${CODESPACE_NAME}-3003.${DOMINIO}"
+  echo "Versão leve:     https://${CODESPACE_NAME}-3003.${DOMINIO}/svg"
   echo "Se um link der 404: aba PORTAS → Adicionar Porta → digite a porta (3002 ou 3003) → Enter."
 else
   echo "Painel:          http://localhost:3002"
   echo "Estufa em 3D:    http://localhost:3003"
+  echo "Versão leve:     http://localhost:3003/svg"
 fi
