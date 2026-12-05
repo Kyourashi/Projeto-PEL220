@@ -55,19 +55,31 @@
  Fora da faixa, a regra manda no relé a cada leitura. Entre os dois limites,
  ela não mexe: ali, um comando manual vale.
 
- Física simplificada e acelerada, para o painel de 30 minutos mostrar vários
- dias e vários ciclos:
-   - um "dia" dura PERIODO_LUZ segundos: metade com sol, metade de noite;
-     ao meio-dia, lá fora, a luz chega a PICO_LUX, menos as nuvens (ruído);
-     dentro chega TRANSMISSAO dessa luz, mais LAMPADA_LUX com as lâmpadas;
-     o BH1750 satura em 65 535 lx;
-   - sem ventilação, o ar tende a 19 °C à noite e a 32 °C ao meio-dia;
-     com o ventilador, a 21 °C; a névoa evapora e tira 2,5 °C;
+ Física simplificada, com UM relógio simulado, para o painel de 30 minutos
+ mostrar vários dias e vários ciclos:
+   - um dia de 24 h dura PERIODO_LUZ segundos de verdade: a compressão é
+     86 400 / PERIODO_LUZ (144 com 600 s), e cada medida vale
+     DT_SIM = INTERVALO × compressão segundos simulados (5 s → 12 min).
+     Tudo usa esse relógio: calor, solo, água, boia e névoa (antes a água
+     corria em minutos de verdade e o resto em tempo simulado);
+   - luz: metade do dia com sol, metade de noite; ao meio-dia, lá fora, chega
+     a PICO_LUX, menos as nuvens (ruído); dentro chega TRANSMISSAO dessa luz,
+     mais LAMPADA_LUX com as lâmpadas; o BH1750 satura em 65 535 lx;
+   - temperatura de fora: a média é a temperatura REAL agora (clima-externo,
+     Open-Meteo; sem ele, TEMP_FORA_PADRAO), mais o ciclo do dia simulado
+     (± AMPLITUDE_FORA: frio de madrugada, máximo no meio da tarde);
+   - a estufa troca calor com fora: fechada, tende a fora + 1,5 °C + 12 °C
+     ao sol pleno (efeito estufa), com constante de tempo de 4 h; ventilada,
+     a fora + 0,5 °C + 3 °C ao sol, em 1 h; a névoa tira 2,5 °C. Ventilar
+     não esfria abaixo de fora: num dia quente, o ventilador não dá conta;
    - a umidade do ar muda devagar: cai com o calor, o sol e a ventilação,
      e sobe com o solo úmido, com a água da aspersão e com a névoa;
-   - o solo seca devagar e a aspersão, no alto, o molha depressa, se houver água;
+   - solo: balanço de água em litros na camada que o sensor vê (AREA_CANTEIROS
+     × PROF_SOLO). Entra a água da aspersão que chega à terra (EFICIENCIA);
+     sai a evapotranspiração (mm/dia: cresce com o sol e com o VPD); acima da
+     capacidade de campo (CAPACIDADE_CAMPO), o excesso drena;
    - a bomba tira VAZAO_LPM da caixa e a névoa, NEBLINA_LPM; a boia repõe
-     BOIA_LPM até encher.
+     BOIA_LPM até encher. Com a caixa baixa, a bomba só dá o que há.
 
  Variáveis de ambiente (padrão entre parênteses):
    DEVICE_ID (estufa001)  APIKEY (estufa)  MQTT_HOST (mosquitto)  MQTT_PORT (1883)
@@ -77,6 +89,9 @@
    PERIODO_LUZ (600) s · PICO_LUX (50000) lx · TRANSMISSAO (0.68) · LAMPADA_LUX (5400) lx
    CAIXA_LITROS (500) · VAZAO_LPM (18) · BOIA_LPM (3) · NEBLINA_LPM (1)
    CAIXA_MINIMA (100) · CAIXA_RETOMA (150) · CAIXA_INICIAL (vazio: sorteada entre 92 e 98 %)
+   ACELERACAO (1): modo demonstração, a mesma simulação N vezes mais rápida (bash estufa/demo.sh)
+   CLIMA_URL (http://clima-externo:3010/health) · TEMP_FORA_PADRAO (20) °C · AMPLITUDE_FORA (5) °C
+   AREA_CANTEIROS (25.2) m² · PROF_SOLO (0.08) m · EFICIENCIA (0.85) · CAPACIDADE_CAMPO (50) %
 ============================================================================
 """
 
@@ -85,6 +100,7 @@ import math
 import os
 import random
 import time
+import urllib.request
 
 import paho.mqtt.client as mqtt
 
@@ -106,6 +122,10 @@ NOITE_LUX = float(os.getenv("NOITE_LUX", "500"))         # abaixo disso é noite
 LIGA_NEBLINA = float(os.getenv("LIGA_NEBLINA", "1.25"))  # VPD, kPa
 DESLIGA_NEBLINA = float(os.getenv("DESLIGA_NEBLINA", "0.95"))
 PERIODO_LUZ = float(os.getenv("PERIODO_LUZ", "600"))
+# Modo demonstração: a mesma simulação, N vezes mais rápida. Cada passo continua valendo INTERVALO
+# segundos simulados (a física não muda); só o relógio de verdade anda N vezes mais depressa:
+# publica a cada INTERVALO/N s e o dia dura PERIODO_LUZ/N s. Use: bash estufa/demo.sh
+ACELERACAO = max(float(os.getenv("ACELERACAO", "1") or 1), 0.1)
 PICO_LUX = float(os.getenv("PICO_LUX", "50000"))         # sol ao meio-dia, lá fora (premissa)
 TRANSMISSAO = float(os.getenv("TRANSMISSAO", "0.68"))    # fração da luz de fora que chega dentro (premissa)
 LAMPADA_LUX = float(os.getenv("LAMPADA_LUX", "5400"))    # luz das lâmpadas no sensor de dentro (premissa)
@@ -117,6 +137,20 @@ CAIXA_INICIAL = os.getenv("CAIXA_INICIAL", "")           # litros no começo; va
 VAZAO_LPM = float(os.getenv("VAZAO_LPM", "18"))          # aspersão: 12 aspersores × 90 L/h (premissa)
 BOIA_LPM = float(os.getenv("BOIA_LPM", "3"))             # reposição pela boia, da rede (premissa)
 NEBLINA_LPM = float(os.getenv("NEBLINA_LPM", "1"))       # 10 nebulizadores × 6 L/h (premissa)
+CLIMA_URL = os.getenv("CLIMA_URL", "http://clima-externo:3010/health")   # temperatura real lá fora (Open-Meteo)
+TEMP_FORA_PADRAO = float(os.getenv("TEMP_FORA_PADRAO", "20"))   # °C, sem o clima-externo no ar
+AMPLITUDE_FORA = float(os.getenv("AMPLITUDE_FORA", "5"))   # °C: meia amplitude do ciclo diário lá fora (premissa)
+AREA_CANTEIROS = float(os.getenv("AREA_CANTEIROS", "25.2"))  # m²: 3 canteiros de 8,4 × 1,0 m
+PROF_SOLO = float(os.getenv("PROF_SOLO", "0.08"))         # m: camada que o sensor capacitivo vê (premissa)
+EFICIENCIA = float(os.getenv("EFICIENCIA", "0.85"))       # fração da água da aspersão que chega à terra (premissa)
+CAPACIDADE_CAMPO = float(os.getenv("CAPACIDADE_CAMPO", "50"))   # %: acima disso a água drena (premissa)
+
+# Um relógio só: um dia de 24 h dura PERIODO_LUZ s, então cada medida vale DT_SIM s simulados.
+COMPRESSAO = 86400 / PERIODO_LUZ                         # 144 com o dia de 600 s
+DT_SIM = INTERVALO * COMPRESSAO                          # 720 s = 12 min simulados por medida
+MIN_SIM = DT_SIM / 60                                    # minutos simulados por medida (para as vazões em L/min)
+L_POR_PONTO = AREA_CANTEIROS * PROF_SOLO * 10            # L de água para 1 ponto (%) de umidade do solo
+TAU_FECHADA, TAU_VENTILADA = 4 * 3600, 3600              # s: constante de tempo da troca de calor com fora
 
 TOPICO_MEDIDAS = f"/json/{CHAVE}/{DEVICE_ID}/attrs"
 TOPICO_COMANDOS = f"/{CHAVE}/{DEVICE_ID}/cmd"
@@ -128,7 +162,8 @@ TOPICO_RESULTADO = f"/json/{CHAVE}/{DEVICE_ID}/cmdexe"
 inicio = time.time()
 temperatura = random.uniform(20.5, 22.5)
 umidade = random.uniform(0.76, 0.82)                     # umidade relativa do ar, de 0 a 1
-solo = random.uniform(36.0, 42.0)
+SOLO_INICIAL = os.getenv("SOLO_INICIAL", "")             # % no começo; vazio = sorteado (o demo.sh começa seco)
+solo = float(SOLO_INICIAL) if SOLO_INICIAL else random.uniform(36.0, 42.0)
 caixa = float(CAIXA_INICIAL) if CAIXA_INICIAL else CAIXA_LITROS * random.uniform(0.92, 0.98)   # litros na caixa
 vazao = 0.0                                              # L/min no cano depois da bomba
 ventilador = False                                      # estado seguro: tudo começa desligado
@@ -138,11 +173,40 @@ lampadas = False
 neblina = False
 
 
+def fase_do_dia():
+    """Fase do dia simulado, em radianos: 0 = nascer do sol, pi/2 = meio-dia, pi = pôr do sol."""
+    return 2 * math.pi * (time.time() - inicio) * ACELERACAO / PERIODO_LUZ
+
+
 def luz_de_fora():
     """Luz no teto, em lux: sol na primeira metade do 'dia', noite na segunda."""
-    fase = 2 * math.pi * (time.time() - inicio) / PERIODO_LUZ
-    sol = max(math.sin(fase), 0.0)                      # seno negativo = noite
+    sol = max(math.sin(fase_do_dia()), 0.0)             # seno negativo = noite
     return PICO_LUX * sol * random.uniform(0.85, 1.0)     # nuvens
+
+
+temp_fora_media = TEMP_FORA_PADRAO                      # °C: a temperatura real lá fora, quando houver
+proxima_consulta = 0.0
+
+
+def atualizar_temp_real():
+    """A média do dia lá fora é a temperatura REAL agora (clima-externo, Open-Meteo), a cada 5 min."""
+    global temp_fora_media, proxima_consulta
+    if time.time() < proxima_consulta:
+        return
+    proxima_consulta = time.time() + 300
+    try:
+        with urllib.request.urlopen(CLIMA_URL, timeout=2) as resposta:
+            real = float(json.load(resposta)["clima"]["temperature"])
+        if abs(real - temp_fora_media) >= 0.05:
+            print(f"clima   -> temperatura real lá fora: {real:.1f} °C (média do dia simulado)", flush=True)
+        temp_fora_media = real
+    except (OSError, ValueError, KeyError, TypeError):
+        pass                                            # sem o clima-externo: fica a última (ou o padrão)
+
+
+def temp_de_fora():
+    """Temperatura lá fora: a média real mais o ciclo do dia simulado (mínima de madrugada, máxima à tarde)."""
+    return temp_fora_media + AMPLITUDE_FORA * math.sin(fase_do_dia() - math.pi / 3)
 
 
 def bh1750(lux):
@@ -151,21 +215,37 @@ def bh1750(lux):
 
 
 def passo_fisico(fora):
-    """Avança a física da estufa em um intervalo de medida."""
+    """Avança a física da estufa em uma medida: DT_SIM segundos simulados, num relógio só."""
     global temperatura, umidade, solo, caixa, vazao
     luz = fora / PICO_LUX                               # 0 à noite, ~1 ao meio-dia
-    alvo = (21.0 if ventilador else 19.0 + 13.0 * luz) - (2.5 if neblina else 0.0)
-    temperatura += 0.05 * (alvo - temperatura) + random.uniform(-0.12, 0.12)
+    t_fora = temp_de_fora()
+
+    # calor: a estufa tende a um equilíbrio com fora, mais depressa com o ventilador ligado
+    if ventilador:
+        alvo, tau = t_fora + 0.5 + 3.0 * luz, TAU_VENTILADA
+    else:
+        alvo, tau = t_fora + 1.5 + 12.0 * luz, TAU_FECHADA
+    alvo -= 2.5 if neblina else 0.0                     # a névoa evapora e esfria o ar
+    temperatura += (1 - math.exp(-DT_SIM / tau)) * (alvo - temperatura) + random.uniform(-0.12, 0.12)
+
     alvo_ur = (74 - 1.8 * (temperatura - 25) + 0.5 * (solo - 37.5) - 20 * luz
                - (8 if ventilador else 0) + 8 * vazao / VAZAO_LPM + (18 if neblina else 0)) / 100
     umidade += 0.15 * (alvo_ur - umidade)               # o ar muda devagar
-    secagem = 0.18 + 0.004 * max(temperatura - 20, 0)    # mais calor, mais evaporação
-    minutos = INTERVALO / 60
-    disponivel = caixa / minutos + BOIA_LPM               # L/min que a caixa e a boia dão neste passo
-    vazao = min(VAZAO_LPM * random.uniform(0.97, 1.03), disponivel) if bomba else 0.0   # caixa vazia: só o que a boia repõe
+
+    # água: a caixa e a boia limitam o que a bomba e a névoa conseguem tirar neste passo
+    disponivel = caixa / MIN_SIM + BOIA_LPM               # L/min que a caixa e a boia dão neste passo
+    vazao = min(VAZAO_LPM * random.uniform(0.97, 1.03), disponivel) if bomba else 0.0
     nevoa = min(NEBLINA_LPM, disponivel - vazao) if neblina else 0.0
-    caixa = min(max(caixa - (vazao + nevoa) * minutos + BOIA_LPM * minutos, 0.0), CAIXA_LITROS)
-    solo += 1.6 * vazao / VAZAO_LPM - (0 if vazao else secagem)   # molha na proporção da vazão; sem água, seca
+    caixa = min(max(caixa + (BOIA_LPM - vazao - nevoa) * MIN_SIM, 0.0), CAIXA_LITROS)
+
+    # solo: balanço em litros na camada que o sensor vê (1 ponto = L_POR_PONTO litros)
+    vpd = calcular_vpd(temperatura, umidade)
+    et_mm_dia = 1.5 + 12.0 * luz + 3.0 * max(vpd - 0.8, 0.0)   # evapotranspiração: sol e ar seco (premissa)
+    entra = vazao * MIN_SIM * EFICIENCIA                # L que chegam à terra
+    sai = et_mm_dia * AREA_CANTEIROS * DT_SIM / 86400   # 1 mm em 1 m² = 1 L
+    solo += (entra - sai) / L_POR_PONTO
+    if solo > CAPACIDADE_CAMPO:
+        solo -= 0.5 * (solo - CAPACIDADE_CAMPO)         # acima da capacidade de campo, a água drena
     solo = min(max(solo + random.uniform(-0.05, 0.05), 5.0), 80.0)
 
 
@@ -290,8 +370,14 @@ while True:                                             # o broker pode subir de
         time.sleep(3)
 
 cliente.loop_start()                                    # a rede roda à parte; o laço só mede
+print(f"relógio simulado: cada medida vale {DT_SIM / 60:.0f} min (compressão {COMPRESSAO:.0f}x); "
+      f"1 ponto de umidade do solo = {L_POR_PONTO:.1f} L", flush=True)
+if ACELERACAO != 1:
+    print(f"MODO DEMONSTRAÇÃO: tempo {ACELERACAO:g}x mais rápido (um dia simulado em "
+          f"{PERIODO_LUZ / ACELERACAO:.0f} s, medida a cada {INTERVALO / ACELERACAO:.2f} s)", flush=True)
 try:
     while True:
+        atualizar_temp_real()
         fora = luz_de_fora()
         passo_fisico(fora)
         t = round(temperatura, 1)
@@ -303,7 +389,7 @@ try:
                   "a": round(min(max(caixa + random.uniform(-1.5, 1.5), 0.0), CAIXA_LITROS), 1), "q": round(vazao, 1)}
         medida.update(estados())
         publicar(cliente, medida)
-        time.sleep(INTERVALO)
+        time.sleep(INTERVALO / ACELERACAO)
 except KeyboardInterrupt:
     print("Encerrando a ESP32 simulada da estufa.", flush=True)
 finally:

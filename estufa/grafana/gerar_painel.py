@@ -36,7 +36,12 @@ CAIXA = NOMINAL["tankCapacity"]                       # L
 CAIXA_MIN = ESTUFA["irrigationMinTankVolume"]["value"]   # L: abaixo disso, a ESP32 bloqueia a bomba
 CAIXA_RETOMA = 150                                    # L: e libera daqui para cima (CAIXA_RETOMA no compose)
 RESERVA = 0.4                                         # fração da caixa: laranja abaixo de 40 %
-DT = 5                       # s entre amostras (INTERVALO da ESP32): cada amostra ON vale 5 s ligado
+DT = 5                       # s de verdade entre amostras (INTERVALO da ESP32): vale para a idade do dado
+# Relógio simulado: um dia de 24 h dura PERIODO_LUZ = 600 s na ESP32 simulada (compressão 144), então cada
+# amostra vale DT × 144 = 720 s = 12 min SIMULADOS de ligado. Energia, água e tempo ligado usam DT_SIM;
+# com a placa real, COMPRESSAO = 1 e DT_SIM volta a ser 5 s.
+COMPRESSAO = 86400 / 600
+DT_SIM = round(DT * COMPRESSAO)
 FRIO_ALFACE = 18             # °C, limite inferior da faixa da alface (18 a 23 °C)
 QUENTE_ALFACE = 23           # °C, limite superior da faixa da alface
 DLI_MIN, DLI_MAX = 14, 18    # mol/m²/dia para alface
@@ -218,12 +223,12 @@ WHERE attrValue = 'ON' AND anterior = 'OFF'"""
 # Energia: E = P · Δt · Σ s_i / 3600 (Wh), com a potência nominal de cada relé.
 # Água da aspersão: V = Δt · Σ q_i / 60 (L), com a vazão MEDIDA.
 # Água da névoa: V = Q · Δt · Σ s_i / 3600 (L), com a vazão NOMINAL (o medidor fica no cano da aspersão).
-_energia = "".join(f"  {p:<4} * {DT} * SUM(attrName = {_coluna(a)}AND attrValue = 'ON') / 3600 AS \"{n}\",\n"
+_energia = "".join(f"  {p:<4} * {DT_SIM} * SUM(attrName = {_coluna(a)}AND attrValue = 'ON') / 3600 AS \"{n}\",\n"
                    for a, n, _, p in RELES)
 CONSUMO = f"""
 SELECT
-{_energia}  {DT} * SUM(CASE WHEN attrName = 'waterFlow' THEN CAST(attrValue AS DECIMAL(6,1)) ELSE 0 END) / 60 AS "água da aspersão",
-  {Q_NEBLINA} * {DT} * SUM(attrName = 'mistState' AND attrValue = 'ON') / 3600 AS "água da névoa"
+{_energia}  {DT_SIM} * SUM(CASE WHEN attrName = 'waterFlow' THEN CAST(attrValue AS DECIMAL(6,1)) ELSE 0 END) / 60 AS "água da aspersão",
+  {Q_NEBLINA} * {DT_SIM} * SUM(attrName = 'mistState' AND attrValue = 'ON') / 3600 AS "água da névoa"
 FROM {TABELA}
 WHERE attrName IN ({LISTA_RELES}, 'waterFlow')
   AND $__unixEpochFilter(recvTimeTs / 1000)"""
@@ -468,11 +473,12 @@ painel += [
             "Quantas vezes cada relé passou de OFF para ON: desgaste do relé e picos de partida dos motores.",
             cores_reles, decimais=0),
     numeros("Energia e água no período", 18, 35, 6, 8, [alvo(CONSUMO, formato="table")],
-            f"Energia = potência nominal × tempo ligado (cada amostra ON vale {DT} s): ventilador {P_VENT} W, bomba "
+            f"Energia = potência nominal × tempo ligado (cada amostra ON vale {DT_SIM // 60} min SIMULADOS: a ESP32 "
+            f"simulada comprime um dia em 10 min, {COMPRESSAO:.0f}x): ventilador {P_VENT} W, bomba "
             f"{P_BOMBA} W, lâmpadas {P_LAMPADAS} W, nebulização {P_NEBLINA} W (atributos estáticos da ESP32). Água da "
-            f"aspersão = soma da vazão MEDIDA × {DT} s ÷ 60. Água da névoa = vazão nominal ({Q_NEBLINA} L/h) × "
-            f"tempo ligado. A física da simulação é acelerada: o número mostra o cálculo, não o consumo de um dia "
-            f"real.",
+            f"aspersão = soma da vazão MEDIDA × {DT_SIM} s ÷ 60. Água da névoa = vazão nominal ({Q_NEBLINA} L/h) × "
+            f"tempo ligado. É o consumo do tempo SIMULADO no período (30 min de painel ≈ 3 dias simulados); com a "
+            f"placa real, cada amostra vale {DT} s e o número é o consumo de verdade.",
             [campo(nome, color=fixa(cor_rele), unit="watth", decimals=1) for _, nome, cor_rele, _ in RELES]
             + [campo("água da aspersão", color=fixa("agua"), unit="litre", decimals=0),
                campo("água da névoa", color=fixa("nevoa"), unit="litre", decimals=1)],

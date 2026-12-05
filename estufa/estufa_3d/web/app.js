@@ -542,7 +542,7 @@ function preencher(c, cor, titulo, valor, detalhe = '') {     // o mesmo cartão
 
 let alvoLuz = 1, luzAtual = 1, alvoGiro = 0, giro = 0, bombaLigada = false, alvoAgua = 0.95, nivel = 0.95;
 let alvoMolhado = 0.5, molhado = 0.5, lampadasLigadas = false, brilhoLed = 0, nevoaLigada = false;
-let ultimaResposta = 0, ultimaMedida = null, falha = null, semNo = false, primeira = true;
+let ultimaResposta = 0, ultimaMedida = null, falha = null, semNo = false, primeira = true, acelerado = false;
 
 function aplicar(estado) {
   const no = estado.no || {}, clima = estado.clima || {};
@@ -605,7 +605,10 @@ function aplicar(estado) {
             `${num(fracaoCaixa * 100, 0)} % · ${noMinimo ? 'bomba bloqueada' : 'ultrassom na tampa'}`);
   alvoAgua = fracaoCaixa;
 
-  ultimaMedida = no.TimeInstant ? new Date(no.TimeInstant) : null;   // o cartão da ESP32 é feito em mostrarStatus
+  const medida = no.TimeInstant ? new Date(no.TimeInstant) : null;   // o cartão da ESP32 é feito em mostrarStatus
+  // modo demonstração (bash estufa/demo.sh): a ESP32 publica mais rápido que os 5 s normais
+  if (medida && ultimaMedida && medida > ultimaMedida) acelerado = (medida - ultimaMedida) < 4000;
+  ultimaMedida = medida;
   led.material.emissiveIntensity = 3;
 
   preencher(rot.fora, 'roxo', `Lá fora · ${clima.source || 'sem leitura'}`, `${num(clima.temperature)} °C`,
@@ -635,9 +638,11 @@ function mostrarStatus() {
     led.material.color.setHex(COR[c]);
     led.material.emissive.setHex(COR[c]);
     preencher(rot.esp, c, 'ESP32-001 · nó', idade == null ? 'sem medidas' : `medida há ${idade} s`,
-              ultimaMedida ? `às ${ultimaMedida.toLocaleTimeString('pt-BR')} · publica a cada 5 s` : '');
+              ultimaMedida ? `às ${ultimaMedida.toLocaleTimeString('pt-BR')} · ` +
+                             (acelerado ? 'demonstração: tempo acelerado' : 'publica a cada 5 s') : '');
     el.innerHTML = `<span class="ponto" style="background:${CSS[c]}"></span>Orion respondeu há ` +
-                   `${Math.round((Date.now() - ultimaResposta) / 1000)} s`;
+                   `${Math.round((Date.now() - ultimaResposta) / 1000)} s` +
+                   (acelerado ? ' · <b style="color:#ff9830">MODO DEMONSTRAÇÃO: tempo acelerado</b>' : '');
   }
 }
 
@@ -654,8 +659,8 @@ async function atualizar() {
   }
   mostrarStatus();
 }
-atualizar();
-setInterval(atualizar, 5000);
+// lê a cada 2 s; no modo demonstração, a cada 1 s (uma irrigação de 24 min simulados dura ~2 s na tela)
+(async function ciclo() { await atualizar(); setTimeout(ciclo, acelerado ? 1000 : 2000); })();
 setInterval(mostrarStatus, 1000);
 
 // link para o painel: no Codespace, troca a porta 3003 pela 3002 no endereço

@@ -23,21 +23,21 @@ O marco pede três itens:
 
 ## A estufa em 3D: o "agora", como um gêmeo digital
 
-O painel do Grafana mostra o **passado** (MySQL). A página `http://localhost:3003` mostra o **presente**, lido do Orion a cada 5 s, numa estufa em 3D (Three.js) que gira com o mouse.
+O painel do Grafana mostra o **passado** (MySQL). A página `http://localhost:3003` mostra o **presente**, lido do Orion a cada 2 s (1 s no modo demonstração), numa estufa em 3D (Three.js) que gira com o mouse.
 
 ![Estufa em 3D](estufa-3d.png)
 
 - **Sensores no lugar:** DHT22, sensor de solo, um BH1750 dentro e outro no teto, ultrassom na tampa da caixa d'água e medidor de vazão no cano da bomba, cada um com um ponto colorido pelas faixas da alface (as mesmas cores do painel).
-- **Limites lidos do Orion:** as cores usam os limites da `AgriGreenhouse` (`fanOnTemperature`, `irrigationOnSoilMoisture`…). Se o grupo mudar um limite no Orion, a cena muda junto.
+- **Limites lidos do Orion:** as cores usam os limites da `AgriGreenhouse` (`fanOnTemperature`, `irrigationOnSoilMoisture`…). Se o grupo mudar um limite no Orion, a cena muda junto. A regra da ESP32 usa os do `docker-compose.override.yml`: o `configurar.py` (passo 1b) avisa se os dois ficarem diferentes.
 - **Atuadores:**
   - o ventilador gira quando `fanState = ON`;
   - os 12 aspersores no alto jogam água nos canteiros quando `pumpState = ON`; a cor da terra segue o `soilMoisture`; o rótulo da bomba mostra a vazão medida, avisa se a bomba está ligada com menos de 12,5 L/min e mostra **Bloqueada** com a caixa abaixo do mínimo;
   - as lâmpadas LED acendem quando `lampState = ON` e iluminam os canteiros;
   - a névoa sai dos 10 bicos no alto e evapora quando `mistState = ON`.
 - **Caixa d'água:** a água sobe e desce com o `tankWaterVolume`, e a cor segue a reserva: vermelho abaixo do mínimo da bomba (`irrigationMinTankVolume` = 100 L), laranja abaixo de 40 %.
-- **Para ver a proteção da bomba:** `cd fiware && CAIXA_INICIAL=90 docker compose up -d esp32-estufa` começa com 90 L na caixa. A bomba aparece **Bloqueada**, e um `pumpOn` responde `ERRO - caixa abaixo do mínimo, bomba bloqueada`. Para voltar ao normal: `docker compose up -d esp32-estufa`.
+- **Para ver a proteção da bomba:** `bash estufa/demo.sh caixa` começa com 90 L na caixa (e o tempo 4x mais rápido). A bomba aparece **Bloqueada**, e um `pumpOn` responde `ERRO - caixa abaixo do mínimo, bomba bloqueada`; a boia repõe e a libera em 150 L. Para voltar ao normal: `bash estufa/demo.sh normal`.
 - **Dia e noite:** a luz da cena segue o BH1750 do teto (`outdoorIlluminance`), que só vê o sol.
-- **Rótulos:** quando dois se encostam na tela, o de cima sobe, em qualquer ângulo da câmera.
+- **Cartões:** os mesmos da versão SVG, em duas colunas fixas nas laterais, cada um com uma linha até o objeto; a linha acompanha a câmera quando ela gira.
 - **Lá fora:** a estação do lado de fora mostra a `WeatherObserved` gravada pelo `gravador-clima`.
 
 **Como funciona:** o serviço `estufa-3d` (`estufa_3d/servidor.py`, só biblioteca padrão) serve a página e responde `GET /api/estado` com as três entidades do tenant `estufa` em `keyValues`. O navegador nunca fala com o Orion, então não é preciso abrir CORS nem expor a porta 1026. O three.js fica no repositório (`estufa_3d/web/vendor/`), sem depender de CDN.
@@ -46,7 +46,20 @@ O painel do Grafana mostra o **passado** (MySQL). A página `http://localhost:30
 
 ### Versão leve (SVG)
 
-`http://localhost:3003/svg` mostra a mesma estufa em vista isométrica, desenhada em SVG, sem Three.js nem WebGL (≈ 27 KB contra ≈ 811 KB da 3D). Mesmos dados, cores, limites e cartões; a caixa d'água fica numa torre de madeira de 2,2 m, transparente para ver o nível. O link "Versão leve (SVG)" na página 3D leva até ela, e "Ver em 3D" volta. Arquivo: `estufa_3d/web/svg.html`.
+`http://localhost:3003/svg` mostra a mesma estufa em vista isométrica, desenhada em SVG, sem Three.js nem WebGL (≈ 27 KB contra ≈ 811 KB da 3D). Mesma cena das duas formas: dados, cores, limites, cartões, a caixa d'água na torre de madeira de 2,2 m (transparente para ver o nível) e o ângulo de cima. O 3D acrescenta só o que o SVG não tem: céu, sombras, gotas e névoa animadas e a câmera que gira. O link "Versão leve (SVG)" na página 3D leva até ela, e "Ver em 3D" volta. Arquivo: `estufa_3d/web/svg.html`.
+
+### Modo demonstração: tudo acontecendo em poucos minutos
+
+No tempo normal, um dia simulado dura 10 min e a aspersão liga a cada ~24 min (a cada ~2,4 dias simulados, como numa estufa de verdade): para mostrar tudo numa apresentação, acelere a simulação.
+
+```bash
+bash estufa/demo.sh            # 6x: um dia em 100 s; o solo começa em 31 %, então a aspersão liga logo
+bash estufa/demo.sh 4          # 4x (de 1 a 20)
+bash estufa/demo.sh caixa      # 6x com a caixa em 90 L: bomba bloqueada e liberada pela boia
+bash estufa/demo.sh normal     # volta ao tempo normal
+```
+
+É a mesma simulação: cada medida continua valendo 12 min simulados e a física não muda; só o relógio de verdade anda mais depressa (a ESP32 publica a cada 5/N s e o dia dura 600/N s, variável `ACELERACAO`). Só a ESP32 é recriada, com o solo começando em 31 % (`SOLO_INICIAL`). A 6x, a irrigação (24 min simulados) dura menos de 2 s na tela; por isso as páginas 3D e SVG leem o Orion a cada 1 s no modo demonstração (2 s no normal) e mostram **MODO DEMONSTRAÇÃO: tempo acelerado** quando as medidas chegam com menos de 4 s entre si. Mesmo sem ver o jato, a irrigação aparece no solo (sobe para ~48 %) e na caixa (cai para ~140 L). No painel do Grafana o eixo é o relógio de verdade, então cabem N vezes mais ciclos na tela. O **DLI** não muda (é a média da luz); energia, água e tempo ligado continuam certos em tempo simulado (cada amostra vale 12 min). O `bash estufa/subir.sh` também volta ao tempo normal.
 
 ## Como subir (Codespace ou máquina com Docker)
 
@@ -80,10 +93,11 @@ docker compose restart grafana-estufa         # carrega o painel do arquivo
 - **O Codespace para sozinho após 30 min sem uso**, e a pilha para junto. Para a apresentação, aumente o tempo em GitHub → *Settings* → *Codespaces* → *Default idle timeout* (até 240 min). A mudança vale na próxima vez que o Codespace iniciar.
 - **Depois que o Codespace para, rode de novo `bash estufa/subir.sh`.** O desligamento é brusco. Sem correção, o Orion não voltaria (`container fiware-orion exited (1)`, com `PID-file ... found` no log), porque sobra um arquivo de PID de antes. O `docker-compose.override.yml` põe o `/tmp` do Orion em memória, e o arquivo some a cada partida.
 - **Para apresentar, suba a pilha uns 30 min antes:** o painel mostra os últimos 30 min, e o DLI só se estabiliza depois do primeiro "dia" simulado completo (10 min). Antes disso, ele projeta o que já passou e pode aparecer laranja.
-- **Espere alguns minutos:** as curvas começam vazias e o histórico cresce uma medida a cada 5 s. A física da simulação é acelerada:
-  - um "dia" dura 10 min, com 5 min de sol e 5 de noite;
-  - o ventilador cicla de dia e fica desligado à noite;
-  - um ciclo da bomba leva cerca de 7 min.
+- **Espere alguns minutos:** as curvas começam vazias e o histórico cresce uma medida a cada 5 s. A simulação tem **um relógio só**, acelerado 144x:
+  - um dia de 24 h dura 10 min (5 de sol e 5 de noite), e cada medida vale **12 min simulados**; calor, solo, água da caixa, boia e névoa andam todos nesse relógio;
+  - a temperatura de fora é a **real** (do `clima-externo`) como média do dia, mais o ciclo do dia simulado (± 5 °C); a estufa troca calor com ela, então dentro fica sempre um pouco acima de fora e o ventilador não esfria abaixo de fora;
+  - o solo segue um balanço de água em litros: cada irrigação leva ~430 L da caixa (ela cai para ~140 L e a boia enche de novo), sobe o solo de 30 para ~48 % e acontece a cada ~2,4 dias simulados (~24 min);
+  - o ventilador liga perto do meio-dia e fica desligado à noite.
 - **O clima entra a cada 15 min.** Sem internet, o `clima-externo` responde valores simulados, com `source = simulado`.
 - **Para conferir as subscrições:** `curl -s -H 'fiware-service: estufa' -H 'fiware-servicepath: /' localhost:1026/v2/subscriptions`. O esperado é `status: active`, `timesSent` subindo e `lastSuccessCode: 200`.
 - **A tabela `estufa_error_log`** pode ter uma linha "doesn't exist" de cada tabela nova. É normal: o Cygnus tenta gravar, cria a tabela e grava de novo, sem perder a leitura.
@@ -289,7 +303,9 @@ $$
 - **s_i:** vale 1 se a amostra *i* está `ON` e 0 se está `OFF`. Vem dos estados dos relés (`fanState`, `pumpState`, `lampState`, `mistState`) gravados pelo Cygnus.
 - **N:** número de amostras no período, uma a cada 5 s (o intervalo da ESP32).
 
-A aproximação vale porque as amostras são igualmente espaçadas: cada uma "representa" 5 s.
+A aproximação vale porque as amostras são igualmente espaçadas: cada uma "representa" o mesmo Δt.
+
+> **Δt na simulação:** com a placa real, cada amostra vale Δt = 5 s. Na ESP32 simulada, um dia dura 10 min (compressão 144), então cada amostra vale **Δt = 720 s simulados** (12 min): é o valor que o painel usa (`DT_SIM` em `grafana/gerar_painel.py`). Os exemplos abaixo usam a placa real (5 s); para a simulação, troque 5 por 720.
 
 **Energia.** Como cada amostra `ON` vale Δt de relé ligado:
 
@@ -397,7 +413,7 @@ $$
 
 Exemplo: P_L = 100 × 50 / 2,5 = **2.000 W**. Pelo fator da luz do sol, 100 µmol/m²/s equivalem a 100 ÷ 0,0185 ≈ **5.400 lx**, o E_L da simulação.
 
-A física da simulação é acelerada: o solo seca em minutos, e não em dias. Por isso esses números mostram o cálculo, e não o consumo de um dia real. Com a placa real, passam a ser o consumo de verdade.
+Na simulação, esses números são o consumo do tempo **simulado** do período (cada amostra vale 12 min; 30 min de painel são ~3 dias simulados), coerente com a água que sai da caixa e com o solo. Com a placa real, cada amostra vale 5 s e eles passam a ser o consumo de verdade.
 
 **VPD.** Calculado na ESP32, com a temperatura e a umidade já arredondadas:
 
@@ -575,7 +591,7 @@ Por isso, no tenant `estufa`, o `gravador-clima` faz a troca:
 
 ## Limitações e próximos passos
 
-- **Dados simulados:** os dados vêm de uma ESP32 simulada, com física simplificada e acelerada para o painel mostrar vários dias e ciclos em 30 min. A placa real entra no lugar dela sem mudar a plataforma, porque usa o mesmo contrato MQTT. A simulação não usa o clima de fora.
+- **Dados simulados:** os dados vêm de uma ESP32 simulada, com física simplificada e acelerada (um relógio só, 144x) para o painel mostrar vários dias e ciclos em 30 min. A placa real entra no lugar dela sem mudar a plataforma, porque usa o mesmo contrato MQTT. A simulação usa a temperatura real de fora como média do dia, mas o **sol é simulado**: o dia simulado (10 min) não coincide com o dia de verdade, então a luz do teto e o clima de fora (real) podem mostrar dia e noite diferentes ao mesmo tempo. A umidade do ar segue uma regra empírica, não um balanço de vapor.
 - **Potência:** é nominal, de catálogo. Falta o sensor de energia.
 - **Luz em lux, não em PAR:** o BH1750 mede lux. O fator 0,0185 vale para a luz do sol; com LED, ele muda com o espectro, e o DLI das horas com lâmpadas vira aproximação. Um sensor quântico (PAR) resolve.
 - **BH1750 do teto ao sol pleno:** ao meio-dia de céu limpo, a luz pode passar dos 65.535 lx do sensor. A folha de dados estende a faixa até 100.000 lx com o ajuste do tempo de medida (MTreg).

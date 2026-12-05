@@ -27,6 +27,7 @@ o reprovisionamento apaga e recria a entidade do nó.
 
 import json
 import pathlib
+import re
 import sys
 import time
 import urllib.error
@@ -130,6 +131,28 @@ print("1. A estufa no Orion (tenant estufa)")
 estufa = json.loads((MODELO / "exemplos" / "AgriGreenhouse.json").read_text(encoding="utf-8"))
 s, r, _ = req("POST", f"{ORION}/v2/op/update", {"actionType": "append", "entities": [estufa]})
 passo("AgriGreenhouse:001 criada/atualizada (204)", s == 204, r)
+
+print("1b. Os limites da regra da ESP32 batem com os da estufa no Orion?")
+# A ESP32 decide os relés na borda com os limites do docker-compose.override.yml; as páginas e o painel
+# usam os da AgriGreenhouse no Orion. Se divergirem, o controle e a tela contam histórias diferentes.
+PARES = {"LIGA_VENT": "fanOnTemperature", "DESLIGA_VENT": "fanOffTemperature",
+         "LIGA_BOMBA": "irrigationOnSoilMoisture", "DESLIGA_BOMBA": "irrigationOffSoilMoisture",
+         "LIGA_LUZ": "lampOnOutdoorIlluminance", "DESLIGA_LUZ": "lampOffOutdoorIlluminance",
+         "LIGA_NEBLINA": "mistOnVaporPressureDeficit", "DESLIGA_NEBLINA": "mistOffVaporPressureDeficit",
+         "CAIXA_MINIMA": "irrigationMinTankVolume"}
+compose = (RAIZ / "fiware" / "docker-compose.override.yml").read_text(encoding="utf-8")
+esp32 = {k: float(v) for k, v in re.findall(r"^\s*-\s*([A-Z_]+)=([0-9.]+)", compose, re.M) if k in PARES}
+s, no_orion, _ = req("GET", f"{ORION}/v2/entities/urn:ngsi-ld:AgriGreenhouse:001?type=AgriGreenhouse&options=keyValues")
+no_orion = no_orion if s == 200 and isinstance(no_orion, dict) else {}
+diferentes = [f"{k} = {esp32[k]:g} na ESP32, {a} = {no_orion.get(a)} no Orion" for k, a in PARES.items()
+              if k in esp32 and no_orion.get(a) is not None and abs(esp32[k] - float(no_orion[a])) > 1e-9]
+faltando = [f"{k} não encontrado no compose" for k in PARES if k not in esp32]
+if diferentes or faltando:
+    print("  ⚠ limites diferentes: a regra da ESP32 não segue o Orion (corrija o compose ou o AgriGreenhouse.json):")
+    for d in diferentes + faltando:
+        print("      " + d)
+else:
+    print(f"  ✓ os {len(PARES)} limites da ESP32 são iguais aos da AgriGreenhouse:001")
 
 print("2. O clima vem do gravador-clima, não de registro")
 s, registros, _ = req("GET", f"{ORION}/v2/registrations")

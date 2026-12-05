@@ -59,6 +59,8 @@ services:
       - VAZAO_LPM=18        # aspersão: 12 aspersores × 90 L/h (premissa)
       - BOIA_LPM=3          # reposição pela boia, da rede (premissa)
       - NEBLINA_LPM=1       # 10 nebulizadores × 6 L/h (mistFlowRate = 60 L/h)
+      - ACELERACAO=${ACELERACAO:-1}   # modo demonstração: 6 = tudo 6x mais rápido (bash estufa/demo.sh)
+      - SOLO_INICIAL=${SOLO_INICIAL:-} # % no começo; vazio = sorteado (36 a 42 %). O demo.sh começa em 31 %: a aspersão liga logo
 
   # --- O clima externo no histórico (tenant estufa) ---------------------------------
   gravador-clima:
