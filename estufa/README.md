@@ -193,6 +193,13 @@ git pull && bash estufa/subir.sh
 
 O script faz os passos abaixo na ordem, para no primeiro erro e, no fim, mostra os contêineres, a última medida e o link do painel. Pode rodar sempre: com a pilha no ar, parada, ou depois que o Codespace desligou. Também serve para atualizar quem tinha a versão anterior.
 
+**Num Windows só com o Docker Desktop** (sem Git, bash nem Python, como num PC de laboratório):
+1. Abra o Docker Desktop e espere ele ficar pronto.
+2. Baixe o projeto em https://github.com/Kyourashi/Projeto-PEL220 → botão verde **Code** → **Download ZIP**, e extraia.
+3. Dê dois cliques em `estufa\subir.bat`.
+
+O `subir.bat` chama o `estufa/subir.ps1`, que faz o mesmo que o `subir.sh`. Se o PC não tiver Python, o `configurar.py` roda num contêiner `python:3.12-alpine`, que fala com a Base por `host.docker.internal`. No fim, a estufa em 3D abre no navegador. Na primeira vez, o Docker baixa as imagens, o que leva alguns minutos.
+
 **Passo a passo** (o que o script faz):
 
 ```bash

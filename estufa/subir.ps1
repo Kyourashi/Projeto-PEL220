@@ -1,0 +1,80 @@
+﻿# =================================================================================
+#  PEL220 - Estufa: sobe (ou atualiza) a estufa inteira no Windows, só com o Docker.
+#  Faz o mesmo que o subir.sh, sem precisar de Git, bash nem Python:
+#  se o Python não estiver instalado, o configurar.py roda num contêiner Python.
+#
+#      dois cliques em estufa\subir.bat
+#      (ou: powershell -ExecutionPolicy Bypass -File estufa\subir.ps1)
+#
+#  Para no primeiro erro e mostra onde foi.
+# =================================================================================
+param([switch]$SemPython)                          # -SemPython: usa o contêiner mesmo com Python instalado
+$ErrorActionPreference = 'Continue'               # os erros vêm do código de saída de cada comando
+$env:PYTHONUTF8 = '1'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$estufa = $PSScriptRoot
+$raiz = Split-Path $estufa -Parent
+Set-Location (Join-Path $raiz 'fiware')
+
+function Rodar {                                    # roda um comando e para se ele falhar
+    param([string]$Passo, [scriptblock]$Comando)
+    & $Comando
+    if ($LASTEXITCODE -ne 0) { throw "falhou: $Passo" }
+}
+
+try {
+    docker info *> $null
+    if ($LASTEXITCODE -ne 0) { throw 'o Docker não está rodando. Abra o Docker Desktop, espere ele ficar pronto e rode de novo.' }
+
+    # Python 3.8+ instalado? (o python do Windows pode ser só um atalho da Microsoft Store)
+    $py = $null
+    foreach ($c in $(if ($SemPython) { @() } else { 'python', 'py', 'python3' })) {
+        if (Get-Command $c -ErrorAction SilentlyContinue) {
+            & $c -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)' *> $null
+            if ($LASTEXITCODE -eq 0) { $py = $c; break }
+        }
+    }
+
+    Write-Host '== 1/5 Parando a ESP32 e o gravador do clima (voltam depois do cadastro)'
+    Rodar 'parar a ESP32' { docker compose stop esp32-estufa gravador-clima }
+
+    Write-Host '== 2/5 Orion, IoT Agent e Cygnus (na primeira vez baixa as imagens: alguns minutos)'
+    Rodar 'subir o Orion' { docker compose up -d --wait orion }
+    Rodar 'subir o IoT Agent' { docker compose up -d --wait iot-agent }
+    Rodar 'subir o Cygnus' { docker compose up -d --wait cygnus }
+
+    Write-Host '== 3/5 Estufa, cadastro da ESP32 e subscrições'
+    if ($py) {
+        Rodar 'configurar.py' { & $py (Join-Path $estufa 'configurar.py') }
+    } else {
+        Write-Host '   (Python não encontrado: o configurar.py roda num contêiner python:3.12-alpine)'
+        Rodar 'configurar.py' { docker run --rm --add-host=host.docker.internal:host-gateway `
+            -e FIWARE_HOST=host.docker.internal -e PYTHONUTF8=1 -v "${raiz}:/repo" -w /repo `
+            python:3.12-alpine python estufa/configurar.py }
+    }
+
+    Write-Host '== 4/5 ESP32, gravador do clima, gêmeo digital, painel e estufa em 3D'
+    Rodar 'subir a ESP32' { docker compose up -d --build esp32-estufa }
+    Rodar 'subir o gravador do clima' { docker compose up -d --build gravador-clima }
+    Rodar 'subir o gêmeo' { docker compose up -d --build gemeo }
+    Rodar 'subir o Grafana' { docker compose up -d grafana-estufa }
+    Rodar 'recarregar o painel' { docker compose restart grafana-estufa }
+    Rodar 'subir a estufa 3D' { docker compose up -d --build estufa-3d }
+
+    Write-Host '== 5/5 Conferência'
+    Start-Sleep -Seconds 15
+    docker compose ps --format 'table {{.Name}}\t{{.Status}}'
+    Write-Host ''
+    Write-Host 'Última medida da ESP32:'
+    docker logs --tail 1 esp32-estufa
+    Write-Host ''
+    Write-Host 'Painel:          http://localhost:3002'
+    Write-Host 'Estufa em 3D:    http://localhost:3003'
+    Write-Host 'Versão leve:     http://localhost:3003/svg'
+    Write-Host 'Gêmeo digital:   http://localhost:3004/estado'
+    Start-Process 'http://localhost:3003/'
+} catch {
+    Write-Host ''
+    Write-Host "ERRO: $($_.Exception.Message)" -ForegroundColor Red
+    exit 1
+}

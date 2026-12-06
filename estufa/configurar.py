@@ -26,6 +26,7 @@ o reprovisionamento apaga e recria a entidade do nó.
 """
 
 import json
+import os
 import pathlib
 import re
 import sys
@@ -38,8 +39,10 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-ORION = "http://localhost:1026"
-IOTA = "http://localhost:4041"
+# FIWARE_HOST: onde as portas da Base estão (o subir.ps1 roda este script num contêiner e usa host.docker.internal)
+HOST = os.environ.get("FIWARE_HOST", "localhost")
+ORION = f"http://{HOST}:1026"
+IOTA = f"http://{HOST}:4041"
 TENANT = {"fiware-service": "estufa", "fiware-servicepath": "/"}
 RAIZ = pathlib.Path(__file__).resolve().parent.parent
 MODELO = RAIZ / "modelo-dados"
@@ -138,7 +141,7 @@ def essencia_sub(s):
 print("0. Serviços")
 esperar("Orion", f"{ORION}/version")
 esperar("IoT Agent", f"{IOTA}/iot/about")
-esperar("Cygnus", "http://localhost:5080/v1/version")
+esperar("Cygnus", f"http://{HOST}:5080/v1/version")
 
 print("1. A estufa no Orion (tenant estufa)")
 estufa = json.loads((MODELO / "exemplos" / "AgriGreenhouse.json").read_text(encoding="utf-8"))

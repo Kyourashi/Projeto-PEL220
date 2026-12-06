@@ -25,6 +25,13 @@ Da raiz do repositório, um comando sobe (ou atualiza) tudo na ordem certa:
 git pull && bash estufa/subir.sh       # painel em http://localhost:3002 · estufa em 3D em http://localhost:3003 · gêmeo em http://localhost:3004/estado
 ```
 
+**Num Windows só com o Docker Desktop** (sem Git, bash nem Python, como num PC de laboratório):
+1. Abra o Docker Desktop e espere ele ficar pronto.
+2. Baixe o projeto em https://github.com/Kyourashi/Projeto-PEL220 → botão verde **Code** → **Download ZIP**, e extraia.
+3. Dê dois cliques em `estufa\subir.bat`.
+
+O `subir.bat` chama o `estufa/subir.ps1`, que faz o mesmo que o `subir.sh`. Se o PC não tiver Python, o `configurar.py` roda num contêiner `python:3.12-alpine`, que fala com a Base por `host.docker.internal`. No fim, a estufa em 3D abre no navegador. Na primeira vez, o Docker baixa as imagens, o que leva alguns minutos.
+
 O passo a passo e o que cada etapa faz estão em [`estufa/README.md`](estufa/README.md).
 
 ## A Base do professor, etapa por etapa (GitHub Codespaces ou máquina local com Docker)
