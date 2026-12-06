@@ -4,6 +4,69 @@
 
 Plataforma FIWARE da disciplina (Orion, IoT Agent JSON, Mosquitto, Cygnus, MySQL, Grafana), baseada no material de apoio da Aula 6.
 
+## Como funciona (diagrama)
+
+```mermaid
+flowchart LR
+  subgraph CAMPO["Campo (borda)"]
+    SENS["Sensores<br/>DHT22 · solo · 2× BH1750<br/>ultrassom · vazão"] --> ESP["ESP32-001 (simulada)<br/>física da estufa +<br/>regras locais"]
+    ESP --> ATU["Atuadores<br/>2 ventiladores · bomba<br/>lâmpadas · nebulização"]
+  end
+  subgraph FIWARE["Plataforma FIWARE (Docker)"]
+    MQTT["Mosquitto<br/>MQTT 1883"]
+    IOTA["IoT Agent JSON<br/>4041"]
+    ORION[("Orion Context Broker<br/>1026 · tenant estufa<br/>o agora")]
+    GEMEO["Gêmeo digital · 3004<br/>Kalman + modelo da Aula 2<br/>prevê 1 h e decide"]
+    CLIMA["clima-externo (open-meteo)<br/>→ gravador-clima"]
+  end
+  subgraph APPS["Histórico e visualização"]
+    CYG["Cygnus"] --> MYSQL[("MySQL · banco estufa<br/>o passado")] --> GRAF["Grafana · 3002"]
+    WEB["Estufa 3D / SVG /<br/>diagrama ao vivo · 3003"]
+  end
+  ESP -->|"medidas (MQTT)"| MQTT
+  MQTT --> IOTA
+  IOTA -->|"NGSI-v2"| ORION
+  ORION -.->|"comandos"| IOTA
+  IOTA -.->|"MQTT"| MQTT
+  MQTT -.->|"cmd"| ESP
+  ORION -->|"subscrição"| GEMEO
+  GEMEO -.->|"PATCH: estado e comandos"| ORION
+  ORION -->|"subscrição"| CYG
+  CLIMA -->|"NGSI-v2"| ORION
+  ORION -->|"GET a cada 2 s"| WEB
+```
+
+Uma volta completa do laço, do sensor ao relé:
+
+```mermaid
+sequenceDiagram
+  participant E as ESP32-001
+  participant M as Mosquitto
+  participant I as IoT Agent
+  participant O as Orion
+  participant G as Gêmeo digital
+  participant C as Cygnus → MySQL → Grafana
+  E->>M: medida (t, UR, solo, luz, caixa, vazão, relés)
+  M->>I: /json/estufa/estufa001/attrs
+  I->>O: atualiza Device:ESP32-001 (NGSI-v2)
+  O->>C: subscrição: grava no histórico
+  O->>G: subscrição: nova medida
+  G->>G: Kalman corrige o estado e prevê a próxima hora
+  G->>O: PATCH DigitalTwin (previsão, incerteza, erro)
+  alt a previsão estoura a faixa antes da regra local
+    G->>O: PATCH fanOn / pumpOn / mistOn
+    O->>I: comando
+    I->>M: /json/estufa/estufa001/cmd
+    M->>E: liga o relé
+    E->>M: próxima medida com o relé em ON
+    Note over G: comando confirmado pelo estado (Aula 6)
+  else dentro da faixa
+    Note over E: a regra local da ESP32 decide sozinha (borda)
+  end
+```
+
+O mesmo diagrama, **ao vivo**, com os dados reais passando pelas setas: `http://localhost:3003/diagrama`, depois de subir a estufa.
+
 ## Estrutura
 
 ```

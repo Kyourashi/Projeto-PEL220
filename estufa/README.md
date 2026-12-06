@@ -17,6 +17,7 @@ O marco pede três itens:
 | Histórico | MySQL, banco `estufa`: tabelas `` `urn_ngsi-ld_Device_ESP32-001_Device` `` e `` `urn_ngsi-ld_WeatherObserved_FEI_WeatherObserved` `` |
 | Painel | `grafana/paineis/painel_estufa.json`, servido em `http://localhost:3002` pelo serviço `grafana-estufa` |
 | Estufa em 3D | `estufa_3d/`, servida em `http://localhost:3003` pelo serviço `estufa-3d` |
+| Diagrama ao vivo | `estufa_3d/web/diagrama.html`, em `http://localhost:3003/diagrama`: a arquitetura com os dados reais passando pelas setas (o diagrama estático está no [README principal](../README.md#como-funciona-diagrama)) |
 | Serviços novos | `fiware/docker-compose.override.yml`; o `docker-compose.yml` da Base fica intacto |
 
 ![Painel da estufa](painel-estufa.png)

@@ -6,6 +6,7 @@
 
    GET /             a cena 3D (web/index.html, Three.js)
    GET /svg          a versão leve, isométrica em SVG (web/svg.html), sem WebGL
+   GET /diagrama     o diagrama ao vivo: a arquitetura com os dados reais passando (web/diagrama.html)
    GET /api/estado   o "agora" das entidades do tenant estufa, em keyValues:
                      {"no": Device, "estufa": AgriGreenhouse, "clima": WeatherObserved,
                       "gemeo": DigitalTwin, "agora": hora do servidor,
@@ -114,6 +115,8 @@ class Pagina(SimpleHTTPRequestHandler):
             return self._json(200, {"modos": MODOS, "simulacao": simulacao(fresca=True)})
         if self.path.split("?")[0] in ("/svg", "/svg/"):
             self.path = "/svg.html"
+        if self.path.split("?")[0] in ("/diagrama", "/diagrama/"):
+            self.path = "/diagrama.html"
         super().do_GET()
 
     def do_POST(self):

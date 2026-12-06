@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>PEL220 · Estufa: diagrama ao vivo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  O diagrama ao vivo: a arquitetura da estufa com os dados reais passando por ela.
+  A cada leitura de api/estado (o servidor busca no Orion), a página compara com a anterior:
+    - medida nova da ESP32 (TimeInstant do Device)  -> pulso azul ESP32 → MQTT → IoT Agent → Orion,
+      e dali para o Cygnus → MySQL → Grafana e para o gêmeo (as subscrições);
+    - o gêmeo atualizou a entidade dele              -> pulso verde gêmeo → Orion;
+    - o gêmeo decidiu (decisionsCount subiu)         -> pulso laranja gêmeo → Orion → IoT Agent → MQTT → ESP32;
+    - um relé mudou                                  -> pulso ESP32 → atuadores, e o registro diz quem mandou;
+    - leitura nova do clima (dateObserved)           -> pulso roxo clima-externo (open-meteo) → gravador-clima → Orion.
+-->
+<style>
+  html, body { margin: 0; background: #0f1216; color: #d8dee9; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; padding: 14px 22px 4px; }
+  h1 { margin: 0 0 4px; font-size: 20px; color: #fff; }
+  header p { margin: 0; color: #9aa4b2; max-width: 860px; }
+  #links a { color: #8ab8ff; text-decoration: none; white-space: nowrap; }
+  .legenda { margin-top: 6px; color: #9aa4b2; font-size: 13px; }
+  .legenda i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin: 0 4px 0 12px; vertical-align: -1px; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 12px; padding: 4px 16px 16px; }
+  svg { width: 100%; height: auto; display: block; }
+  .caixa { fill: #181c22; stroke: #2c333d; stroke-width: 1.5; }
+  .caixa.ativa { stroke: #5794f2; }
+  .tit { fill: #fff; font-size: 15px; font-weight: 700; }
+  .sub { fill: #8e99a8; font-size: 11.5px; }
+  .val { fill: #d8dee9; font-size: 12.5px; }
+  .val b { fill: #fff; }
+  .seta { fill: none; stroke: #39414d; stroke-width: 2; marker-end: url(#ponta); }
+  .seta.cmd { stroke-dasharray: 6 5; }
+  .rot { fill: #7d8796; font-size: 11px; }
+  .chip rect { fill: #262b33; stroke: #39414d; }
+  .chip text { fill: #9aa4b2; font-size: 12px; font-weight: 600; }
+  .chip.on rect { fill: #1f3b26; stroke: #73bf69; }
+  .chip.on text { fill: #b9f0b0; }
+  .chip.pisca rect { stroke-width: 3; }
+  .zona { fill: none; stroke: #2a3039; stroke-dasharray: 4 6; }
+  .zona-rot { fill: #5f6977; font-size: 11px; letter-spacing: .08em; }
+  a.caixa-link { cursor: pointer; }
+  a.caixa-link:hover .caixa { stroke: #8ab8ff; }
+  #registro { background: #14181d; border: 1px solid #2c333d; border-radius: 10px; padding: 12px 14px; align-self: start; }
+  #registro h2 { margin: 0 0 8px; font-size: 15px; color: #fff; }
+  #registro .agora { color: #9aa4b2; font-size: 12.5px; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid #262c34; }
+  #eventos { list-style: none; margin: 0; padding: 0; }
+  #eventos li { padding: 7px 0 7px 12px; border-left: 3px solid #39414d; margin-bottom: 6px; font-size: 13px; animation: entra .4s ease-out; }
+  #eventos li small { display: block; color: #7d8796; font-size: 11.5px; }
+  #eventos li.azul { border-color: #5794f2; } #eventos li.verde { border-color: #73bf69; }
+  #eventos li.laranja { border-color: #ff9830; } #eventos li.roxo { border-color: #b877d9; } #eventos li.cinza { border-color: #8e8e8e; }
+  @keyframes entra { from { opacity: 0; transform: translateX(8px); } }
+  #status { color: #f2495c; font-size: 13px; }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Como a estufa funciona: o diagrama ao vivo</h1>
+    <p>Cada caixa é um serviço que está rodando agora, com os valores reais. Cada medida, notificação e comando aparece
+       como um pulso correndo pelas setas, na ordem em que acontece. À direita, o registro do que acabou de passar.</p>
+    <div class="legenda">Pulsos:<i style="background:#5794f2"></i>medida subindo da ESP32
+      <i style="background:#73bf69"></i>gêmeo digital <i style="background:#ff9830"></i>comando descendo até a ESP32
+      <i style="background:#b877d9"></i>clima de fora <i style="background:#8e8e8e"></i>a página lendo o Orion
+      <span id="status"></span></div>
+  </div>
+  <div id="links"><a href="./">Estufa em 3D</a> &nbsp;·&nbsp; <a href="svg">Versão leve (SVG)</a> &nbsp;·&nbsp; <a id="link-painel" href="#">Painel →</a></div>
+</header>
+<main>
+<svg id="diagrama" viewBox="0 0 1400 760" role="img" aria-label="Diagrama da arquitetura da estufa com os dados ao vivo">
+  <defs>
+    <marker id="ponta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#4a5361"/></marker>
+    <filter id="brilho" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="4"/></filter>
+  </defs>
+
+  <!-- zonas: campo (borda), plataforma FIWARE (nuvem), aplicações -->
+  <rect class="zona" x="16" y="30" width="268" height="715" rx="14"/>
+  <text class="zona-rot" x="30" y="22">CAMPO (BORDA)</text>
+  <rect class="zona" x="306" y="30" width="790" height="715" rx="14"/>
+  <text class="zona-rot" x="320" y="22">PLATAFORMA FIWARE (DOCKER)</text>
+  <rect class="zona" x="1116" y="30" width="270" height="715" rx="14"/>
+  <text class="zona-rot" x="1130" y="22">HISTÓRICO E VISUALIZAÇÃO</text>
+
+  <!-- setas (os pulsos correm por elas) -->
+  <g id="setas">
+    <path id="s-sens-esp" class="seta" d="M150,262 L150,298"/>
+    <path id="s-esp-atu" class="seta" d="M150,478 L150,516"/>
+    <path id="s-esp-mqtt" class="seta" d="M262,372 L338,372"/>
+    <path id="s-mqtt-esp" class="seta cmd" d="M338,412 L262,412"/>
+    <path id="s-mqtt-iota" class="seta" d="M518,372 L578,372"/>
+    <path id="s-iota-mqtt" class="seta cmd" d="M578,412 L518,412"/>
+    <path id="s-iota-orion" class="seta" d="M768,372 L838,372"/>
+    <path id="s-orion-iota" class="seta cmd" d="M838,412 L768,412"/>
+    <path id="s-orion-gemeo" class="seta" d="M910,282 L910,236"/>
+    <path id="s-gemeo-orion" class="seta cmd" d="M1010,236 L1010,282"/>
+    <path id="s-orion-cygnus" class="seta" d="M1074,322 L1138,322"/>
+    <path id="s-cygnus-mysql" class="seta" d="M1250,370 L1250,404"/>
+    <path id="s-mysql-grafana" class="seta" d="M1250,498 L1250,532"/>
+    <path id="s-orion-pagina" class="seta" d="M960,494 L960,566"/>
+    <path id="s-meteo-grav" class="seta" d="M672,688 L672,662"/>
+    <path id="s-grav-orion" class="seta" d="M768,610 L806,610 L806,462 L838,462"/>
+  </g>
+  <g>
+    <text class="rot" x="268" y="364">medidas</text>
+    <text class="rot" x="268" y="428">comandos</text>
+    <text class="rot" x="522" y="364">MQTT</text>
+    <text class="rot" x="522" y="428">MQTT</text>
+    <text class="rot" x="772" y="364">NGSI-v2</text>
+    <text class="rot" x="772" y="428">comando</text>
+    <text class="rot" x="830" y="262">subscrição</text>
+    <text class="rot" x="1018" y="262">PATCH</text>
+    <text class="rot" x="1076" y="314">subscrição</text>
+    <text class="rot" x="968" y="536">GET a cada 2 s</text>
+    <text class="rot" x="812" y="540">NGSI-v2</text>
+  </g>
+
+  <!-- caixas -->
+  <g id="caixas">
+    <g id="c-sens">
+      <rect class="caixa" x="30" y="44" width="240" height="218" rx="10"/>
+      <text class="tit" x="46" y="70">Sensores</text>
+      <text class="sub" x="46" y="88">medem a estufa a cada medida</text>
+      <text class="val" x="46" y="114" id="v-dht">DHT22 (ar): —</text>
+      <text class="val" x="46" y="136" id="v-solo">Solo capacitivo: —</text>
+      <text class="val" x="46" y="158" id="v-bh">BH1750 dentro: —</text>
+      <text class="val" x="46" y="180" id="v-teto">BH1750 teto: —</text>
+      <text class="val" x="46" y="202" id="v-caixa">Ultrassom (caixa): —</text>
+      <text class="val" x="46" y="224" id="v-vazao">Vazão (bomba): —</text>
+      <text class="sub" x="46" y="248" id="v-sens-hora"></text>
+    </g>
+    <g id="c-esp">
+      <rect class="caixa" x="30" y="298" width="240" height="180" rx="10"/>
+      <text class="tit" x="46" y="324">ESP32-001</text>
+      <text class="sub" x="46" y="342" id="v-esp-modo">simulada: física da estufa + regras na borda</text>
+      <text class="val" x="46" y="368">regras locais (decide sozinha):</text>
+      <text class="sub" x="46" y="388" id="v-reg1">ventiladores ≥ 24 °C, desliga ≤ 22 °C</text>
+      <text class="sub" x="46" y="406" id="v-reg2">bomba &lt; 30 % · ≥ 45 % · caixa ≥ 100 L</text>
+      <text class="sub" x="46" y="424" id="v-reg3">lâmpadas &lt; 15 klx, apagam &gt; 20 klx</text>
+      <text class="sub" x="46" y="442" id="v-reg4">névoa VPD ≥ 1,25, desliga ≤ 0,95 kPa</text>
+      <text class="sub" x="46" y="464">publica /json/estufa/estufa001/attrs</text>
+    </g>
+    <g id="c-atu">
+      <rect class="caixa" x="30" y="516" width="240" height="220" rx="10"/>
+      <text class="tit" x="46" y="542">Atuadores (relés)</text>
+      <text class="sub" x="46" y="560">quem mandou aparece no registro</text>
+      <g class="chip" id="r-fan"><rect x="46" y="574" width="208" height="30" rx="7"/><text x="58" y="594">2 ventiladores · 541 W</text></g>
+      <g class="chip" id="r-pump"><rect x="46" y="612" width="208" height="30" rx="7"/><text x="58" y="632">Bomba · 750 W</text></g>
+      <g class="chip" id="r-lamp"><rect x="46" y="650" width="208" height="30" rx="7"/><text x="58" y="670">Lâmpadas LED · 2.000 W</text></g>
+      <g class="chip" id="r-mist"><rect x="46" y="688" width="208" height="30" rx="7"/><text x="58" y="708">Nebulização · 48 W</text></g>
+    </g>
+    <g id="c-mqtt">
+      <rect class="caixa" x="338" y="330" width="180" height="124" rx="10"/>
+      <text class="tit" x="354" y="356">Mosquitto</text>
+      <text class="sub" x="354" y="374">broker MQTT · porta 1883</text>
+      <text class="val" x="354" y="400">sobe: …/attrs</text>
+      <text class="val" x="354" y="420">desce: …/cmd</text>
+      <text class="sub" x="354" y="442">só repassa as mensagens</text>
+    </g>
+    <g id="c-iota">
+      <rect class="caixa" x="578" y="330" width="190" height="124" rx="10"/>
+      <text class="tit" x="594" y="356">IoT Agent JSON</text>
+      <text class="sub" x="594" y="374">porta 4041 · tradutor</text>
+      <text class="val" x="594" y="400">MQTT → NGSI-v2 (medidas)</text>
+      <text class="val" x="594" y="420">NGSI-v2 → MQTT (comandos)</text>
+      <text class="sub" x="594" y="442">ESP32 provisionada no tenant estufa</text>
+    </g>
+    <g id="c-orion">
+      <rect class="caixa" x="838" y="282" width="236" height="212" rx="10"/>
+      <text class="tit" x="854" y="308">Orion Context Broker</text>
+      <text class="sub" x="854" y="326">porta 1026 · o "agora" · tenant estufa</text>
+      <text class="val" x="854" y="354" id="v-o-dev">Device:ESP32-001</text>
+      <text class="sub" x="854" y="372" id="v-o-dev2">—</text>
+      <text class="val" x="854" y="398">AgriGreenhouse:001</text>
+      <text class="sub" x="854" y="416">os limites da alface (faixas)</text>
+      <text class="val" x="854" y="442" id="v-o-clima">WeatherObserved:FEI</text>
+      <text class="val" x="854" y="468" id="v-o-gemeo">DigitalTwin (gêmeo)</text>
+      <text class="sub" x="854" y="486" id="v-o-gemeo2">—</text>
+    </g>
+    <g id="c-gemeo">
+      <rect class="caixa" x="838" y="44" width="236" height="192" rx="10"/>
+      <text class="tit" x="854" y="70">Gêmeo digital</text>
+      <text class="sub" x="854" y="88">porta 3004 · Kalman + modelo da Aula 2</text>
+      <text class="val" x="854" y="114" id="v-g-prev">Daqui a 1 h: —</text>
+      <text class="val" x="854" y="136" id="v-g-erro">Erro da previsão: —</text>
+      <text class="val" x="854" y="158" id="v-g-irr">Próxima irrigação: —</text>
+      <text class="val" x="854" y="180" id="v-g-cmd">Comandos: —</text>
+      <text class="sub" x="854" y="202" id="v-g-dec">—</text>
+      <text class="sub" x="854" y="220" id="v-g-dec2"></text>
+    </g>
+    <g id="c-cygnus">
+      <rect class="caixa" x="1138" y="276" width="236" height="94" rx="10"/>
+      <text class="tit" x="1154" y="302">Cygnus</text>
+      <text class="sub" x="1154" y="320">recebe as notificações do Orion</text>
+      <text class="val" x="1154" y="344">grava cada mudança no MySQL</text>
+      <text class="sub" x="1154" y="362">(medidas, clima e gêmeo)</text>
+    </g>
+    <g id="c-mysql">
+      <rect class="caixa" x="1138" y="404" width="236" height="94" rx="10"/>
+      <text class="tit" x="1154" y="430">MySQL</text>
+      <text class="sub" x="1154" y="448">porta 3306 · banco estufa</text>
+      <text class="val" x="1154" y="472">o histórico (o passado)</text>
+      <text class="sub" x="1154" y="490">uma linha por atributo e instante</text>
+    </g>
+    <a class="caixa-link" id="a-grafana" href="#" target="_blank">
+      <g id="c-grafana">
+        <rect class="caixa" x="1138" y="532" width="236" height="110" rx="10"/>
+        <text class="tit" x="1154" y="558">Grafana</text>
+        <text class="sub" x="1154" y="576">porta 3002 · clique para abrir</text>
+        <text class="val" x="1154" y="600">painel: medidas × previsão,</text>
+        <text class="val" x="1154" y="620">energia, água, idade dos dados</text>
+      </g>
+    </a>
+    <g id="c-pagina">
+      <rect class="caixa" x="838" y="566" width="236" height="96" rx="10"/>
+      <text class="tit" x="854" y="592">Estufa 3D / SVG / este diagrama</text>
+      <text class="sub" x="854" y="610">porta 3003 · lê o Orion</text>
+      <text class="val" x="854" y="634" id="v-pag">você está aqui</text>
+      <text class="sub" x="854" y="652" id="v-pag2"></text>
+    </g>
+    <g id="c-grav">
+      <rect class="caixa" x="578" y="560" width="190" height="102" rx="10"/>
+      <text class="tit" x="594" y="586">gravador-clima</text>
+      <text class="sub" x="594" y="604">copia o clima a cada 15 min</text>
+      <text class="val" x="594" y="628" id="v-clima">—</text>
+      <text class="sub" x="594" y="648" id="v-clima2"></text>
+    </g>
+    <g id="c-meteo">
+      <rect class="caixa" x="578" y="688" width="190" height="48" rx="10"/>
+      <text class="tit" x="594" y="710">clima-externo</text>
+      <text class="sub" x="594" y="727">serviço da Base · open-meteo</text>
+    </g>
+  </g>
+  <g id="pulsos"></g>
+</svg>
+
+<aside id="registro">
+  <h2>O que acabou de acontecer</h2>
+  <div class="agora" id="agora">Lendo o Orion…</div>
+  <ul id="eventos"></ul>
+</aside>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
+const COR = { azul: '#5794f2', verde: '#73bf69', laranja: '#ff9830', roxo: '#b877d9', cinza: '#8e8e8e' };
+const num = (v, d = 1) => v == null || Number.isNaN(+v) ? '—' : (+v).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+const segundos = (iso) => iso ? Math.max(0, (Date.now() - Date.parse(iso)) / 1000) : null;
+const idade = (iso) => { const s = segundos(iso); return s == null ? '—' : s < 90 ? `há ${Math.round(s)} s` : `há ${Math.round(s / 60)} min`; };
+function texto(id, t) { const n = $(id); if (n && n.textContent !== t) n.textContent = t; }
+
+// --- pulsos: uma bolinha que corre por uma sequência de setas -----------------------------------
+const pulsos = $('pulsos');
+const DURACAO = 520;                                   // ms por seta
+function pulso(setas, cor, depois) {
+  const caminhos = setas.map((id) => $(id));
+  const g = document.createElementNS(NS, 'g');
+  const halo = document.createElementNS(NS, 'circle'), bola = document.createElementNS(NS, 'circle');
+  halo.setAttribute('r', 11); halo.setAttribute('fill', cor); halo.setAttribute('opacity', '.45'); halo.setAttribute('filter', 'url(#brilho)');
+  bola.setAttribute('r', 5.5); bola.setAttribute('fill', cor);
+  g.append(halo, bola); pulsos.appendChild(g);
+  let i = 0, t0 = performance.now();
+  (function passo(agora) {
+    const c = caminhos[i], f = Math.min(1, (agora - t0) / DURACAO);
+    const p = c.getPointAtLength(f * c.getTotalLength());
+    for (const n of [halo, bola]) { n.setAttribute('cx', p.x); n.setAttribute('cy', p.y); }
+    c.style.stroke = cor;
+    if (f < 1) return requestAnimationFrame(passo);
+    setTimeout(() => { c.style.stroke = ''; }, 250);
+    if (++i < caminhos.length) { t0 = agora; return requestAnimationFrame(passo); }
+    g.remove();
+    if (depois) depois();
+  })(t0);
+}
+function acender(id, cor) {                            // a caixa que recebeu o pulso brilha um instante
+  const r = $(id).querySelector('rect');
+  r.style.stroke = cor; r.style.strokeWidth = '3';
+  setTimeout(() => { r.style.stroke = ''; r.style.strokeWidth = ''; }, 700);
+}
+
+// --- registro de eventos ------------------------------------------------------------------------
+function registrar(cor, titulo, detalhe) {
+  const li = document.createElement('li');
+  li.className = cor;
+  li.innerHTML = `${titulo}<small>${new Date().toLocaleTimeString('pt-BR')}${detalhe ? ' · ' + detalhe : ''}</small>`;
+  $('eventos').prepend(li);
+  while ($('eventos').children.length > 9) $('eventos').lastChild.remove();
+}
+
+// --- a cada leitura: atualiza as caixas e solta os pulsos do que mudou ---------------------------
+const RELES = { fan: ['fanState', 'Ventiladores', 'fanOn'], pump: ['pumpState', 'Bomba', 'pumpOn'],
+                lamp: ['lampState', 'Lâmpadas', 'lampOn'], mist: ['mistState', 'Nebulização', 'mistOn'] };
+let ant = null, acelerado = false, ultimoComando = { nome: null, quando: 0 }, ultimaLeituraPulso = 0;
+
+function aplicar(e) {
+  const no = e.no || {}, g = e.gemeo || {}, cl = e.clima || {}, lim = e.estufa || {}, sim = e.simulacao;
+  // caixas
+  texto('v-dht', `DHT22 (ar): ${num(no.temperature)} °C · UR ${num((no.relativeHumidity || 0) * 100, 0)} %`);
+  texto('v-solo', `Solo capacitivo: ${num(no.soilMoisture)} %`);
+  texto('v-bh', `BH1750 dentro: ${num((no.illuminance || 0) / 1000)} klx`);
+  texto('v-teto', `BH1750 teto: ${num((no.outdoorIlluminance || 0) / 1000)} klx`);
+  texto('v-caixa', `Ultrassom (caixa): ${num(no.tankWaterVolume, 0)} L`);
+  texto('v-vazao', `Vazão (bomba): ${num(no.waterFlow)} L/min`);
+  texto('v-sens-hora', `última medida ${idade(no.TimeInstant)}`);
+  if (lim.fanOnTemperature != null) {
+    texto('v-reg1', `ventiladores ≥ ${lim.fanOnTemperature} °C, desliga ≤ ${lim.fanOffTemperature} °C`);
+    texto('v-reg2', `bomba < ${lim.irrigationOnSoilMoisture} % · ≥ ${lim.irrigationOffSoilMoisture} % · caixa ≥ ${lim.irrigationMinTankVolume} L`);
+    texto('v-reg3', `lâmpadas < ${num(lim.lampOnOutdoorIlluminance / 1000, 0)} klx, apagam > ${num(lim.lampOffOutdoorIlluminance / 1000, 0)} klx`);
+    texto('v-reg4', `névoa VPD ≥ ${num(lim.mistOnVaporPressureDeficit, 2)}, desliga ≤ ${num(lim.mistOffVaporPressureDeficit, 2)} kPa`);
+  }
+  texto('v-esp-modo', sim ? `simulada · ${sim.modo} · ${num(sim.aceleracao, 0)}x · dia em ${Math.round(sim.dia_s)} s`
+                          : 'física da estufa + regras na borda');
+  for (const [k, [atr]] of Object.entries(RELES)) $('r-' + k).classList.toggle('on', no[atr] === 'ON');
+  texto('v-o-dev2', `${no.temperature != null ? num(no.temperature) + ' °C · ' : ''}atualizado ${idade(no.TimeInstant)}`);
+  texto('v-o-clima', `WeatherObserved:FEI · ${idade(cl.dateObserved)}`);
+  texto('v-o-gemeo', `${(g.id || 'DigitalTwin').replace('urn:ngsi-ld:', '')}`);
+  texto('v-o-gemeo2', `atualizado ${idade(g.TimeInstant)}`);
+  texto('v-g-prev', `Daqui a 1 h: ${num(g.temperatureForecast1h)} ± ${num(g.temperatureForecast1hUncertainty)} °C · solo ${num(g.soilMoistureForecast1h)} %`);
+  texto('v-g-erro', `Erro da previsão de 1 h: ${num(g.forecastMae1h, 2)} °C (médio)`);
+  texto('v-g-irr', g.hoursToIrrigation == null ? 'Próxima irrigação: nenhuma em 24 h' : `Próxima irrigação: em ${num(g.hoursToIrrigation)} h`);
+  texto('v-g-cmd', `Comandos: ${num(g.commandsConfirmed || 0, 0)} confirmados · ${num(g.commandsUnconfirmed || 0, 0)} sem confirmação`);
+  const dec = String(g.lastDecision || '—');
+  texto('v-g-dec', dec.length > 44 ? dec.slice(0, 44) + '…' : dec);
+  texto('v-g-dec2', dec.length > 44 ? dec.slice(44, 90) + (dec.length > 90 ? '…' : '') : '');
+  texto('v-clima', `${num(cl.temperature)} °C · UR ${num((cl.relativeHumidity || 0) * 100, 0)} %`);
+  texto('v-clima2', `${cl.source || 'sem leitura'} · ${idade(cl.dateObserved)}`);
+  texto('v-pag', `leu o Orion agora (${new Date().toLocaleTimeString('pt-BR')})`);
+  texto('v-pag2', acelerado ? 'tempo acelerado: lendo a cada 0,5 s' : 'lendo a cada 2 s');
+  texto('agora', `ESP32: ${num(no.temperature)} °C, solo ${num(no.soilMoisture)} %, caixa ${num(no.tankWaterVolume, 0)} L · ` +
+                 `gêmeo prevê ${num(g.temperatureForecast1h)} °C daqui a 1 h`);
+
+  // o que mudou desde a leitura anterior
+  if (!ant) { ant = e; registrar('cinza', 'Diagrama ligado: lendo o Orion pelo servidor da página', 'os próximos pulsos são os dados reais'); return; }
+  const a = ant.no || {}, ga = ant.gemeo || {}, ca = ant.clima || {};
+  if (Date.now() - ultimaLeituraPulso > 1900) { ultimaLeituraPulso = Date.now(); pulso(['s-orion-pagina'], COR.cinza); }
+  if (no.TimeInstant && no.TimeInstant !== a.TimeInstant) {
+    acelerado = Date.parse(no.TimeInstant) - Date.parse(a.TimeInstant || 0) < 4000;
+    pulso(['s-sens-esp', 's-esp-mqtt', 's-mqtt-iota', 's-iota-orion'], COR.azul, () => {
+      acender('c-orion', COR.azul);
+      pulso(['s-orion-cygnus', 's-cygnus-mysql', 's-mysql-grafana'], COR.azul);
+      pulso(['s-orion-gemeo'], COR.azul, () => acender('c-gemeo', COR.azul));
+    });
+  }
+  if (g.TimeInstant && g.TimeInstant !== ga.TimeInstant && (g.decisionsCount || 0) === (ga.decisionsCount || 0)) {
+    pulso(['s-gemeo-orion'], COR.verde);
+  }
+  if ((g.decisionsCount || 0) > (ga.decisionsCount || 0)) {           // o gêmeo mandou um comando
+    const nome = (String(g.lastDecision).match(/^(\w+)/) || [, 'comando'])[1];
+    ultimoComando = { nome, quando: Date.now() };
+    pulso(['s-gemeo-orion', 's-orion-iota', 's-iota-mqtt', 's-mqtt-esp'], COR.laranja, () => acender('c-esp', COR.laranja));
+    registrar('laranja', `Gêmeo mandou <b>${nome}</b> pelo Orion`, `${String(g.lastDecision).replace(/^\w+:\s*/, '')} → IoT Agent → MQTT → ESP32`);
+  }
+  if ((g.commandsConfirmed || 0) > (ga.commandsConfirmed || 0)) {
+    registrar('verde', 'Comando confirmado', 'o estado do relé informado pela ESP32 mudou (Aula 6)');
+  }
+  for (const [k, [atr, rotulo, cmd]] of Object.entries(RELES)) {
+    if (no[atr] && a[atr] && no[atr] !== a[atr]) {
+      const chip = $('r-' + k);
+      chip.classList.add('pisca'); setTimeout(() => chip.classList.remove('pisca'), 900);
+      const doGemeo = no[atr] === 'ON' && ultimoComando.nome === cmd && Date.now() - ultimoComando.quando < 15000;
+      pulso(['s-esp-atu'], doGemeo ? COR.laranja : COR.azul);
+      registrar(doGemeo ? 'laranja' : 'azul', `${rotulo} ${no[atr] === 'ON' ? (k === 'lamp' ? 'acesas' : k === 'pump' || k === 'mist' ? 'ligada' : 'ligados') : (k === 'lamp' ? 'apagadas' : k === 'pump' || k === 'mist' ? 'desligada' : 'desligados')}`,
+                doGemeo ? 'pelo comando do gêmeo' : 'pela regra local da ESP32 (na borda)');
+    }
+  }
+  if (cl.dateObserved && cl.dateObserved !== ca.dateObserved) {
+    pulso(['s-meteo-grav', 's-grav-orion'], COR.roxo, () => acender('c-orion', COR.roxo));
+    registrar('roxo', `Clima de fora: ${num(cl.temperature)} °C`, 'open-meteo → clima-externo → gravador-clima → Orion');
+  }
+  ant = e;
+}
+
+async function ler() {
+  try {
+    const r = await fetch('api/estado', { cache: 'no-store' });
+    const e = await r.json();
+    if (!r.ok) throw new Error(e.erro || r.status);
+    texto('status', '');
+    aplicar(e);
+  } catch (erro) {
+    texto('status', ` · sem resposta do Orion (${erro.message})`);
+  }
+}
+(async function ciclo() { await ler(); setTimeout(ciclo, acelerado ? 500 : 2000); })();
+
+$('link-painel').href = $('a-grafana').href = location.host.includes('-3003.')
+  ? `${location.protocol}//${location.host.replace('-3003.', '-3002.')}/`
+  : `${location.protocol}//${location.hostname}:3002/`;
+</script>
+</body>
+</html>
