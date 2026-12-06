@@ -3,7 +3,10 @@
 //  A cada 5 s lê api/estado (o servidor busca no Orion o Device, a AgriGreenhouse e
 //  a WeatherObserved) e atualiza a cena:
 //    - DHT22, sensor de solo e os dois BH1750: ponto colorido pelas faixas da alface;
-//    - o ventilador gira (fanState); as lâmpadas LED acendem (lampState);
+//    - os dois ventiladores giram (fanState): o da frente puxa o ar de fora, o do fundo o joga para fora,
+//      e linhas de corrente mostram o ar atravessando a estufa; as lâmpadas LED acendem (lampState);
+//    - uma névoa azulada leve mostra a umidade do ar (relativeHumidity): cresce com a névoa dos bicos e,
+//      com os ventiladores ligados, sai pelo do fundo;
 //    - os aspersores no alto jogam água nos canteiros (pumpState); a terra escurece com a umidade (soilMoisture);
 //    - a névoa sai dos bicos no alto e evapora (mistState);
 //    - a água sobe e desce na caixa (tankWaterVolume) e a vazão medida aparece na bomba;
@@ -153,7 +156,7 @@ for (const [y, z] of [[H_PAREDE, -L / 2], [H_CUMEEIRA, 0], [0.06, -L / 2], [0.06
 }
 barra(v(-C / 2, H_PAREDE, L / 2), v(C / 2, H_PAREDE, L / 2), 0.045, mat.calha);  // calha da frente, em destaque
 
-// --- filme plástico: laterais, telhado e oitões (porta na frente, exaustor no fundo) -----
+// --- filme plástico: laterais, telhado e oitões (porta fechada na frente, um ventilador no alto de cada oitão) ---
 const DY = H_CUMEEIRA - H_PAREDE;
 for (const s of [-1, 1]) {
   malha(new THREE.PlaneGeometry(C, H_PAREDE), mat.filme, 0, H_PAREDE / 2, s * L / 2, { sombra: false });
@@ -162,24 +165,33 @@ for (const s of [-1, 1]) {
   telhado.rotation.x = Math.atan2(-s * L / 2, DY);
 }
 const PORTA = { largura: 1.2, altura: 2.1 };
-const EXAUSTOR = { y: 1.55, lado: 1.0 };
-function oitao(x, furo) {
+const VENT = { y: 2.76, lado: 0.75 };                // ventiladores logo abaixo da cumeeira: o ar quente sobe
+function oitao(x, ...furos) {
   const forma = new THREE.Shape();
   forma.moveTo(-L / 2, 0); forma.lineTo(L / 2, 0); forma.lineTo(L / 2, H_PAREDE);
   forma.lineTo(0, H_CUMEEIRA); forma.lineTo(-L / 2, H_PAREDE); forma.closePath();
-  const [z0, z1, y0, y1] = furo;
-  const vazio = new THREE.Path();
-  vazio.moveTo(z0, y0); vazio.lineTo(z1, y0); vazio.lineTo(z1, y1); vazio.lineTo(z0, y1); vazio.closePath();
-  forma.holes.push(vazio);
+  for (const [z0, z1, y0, y1] of furos) {
+    const vazio = new THREE.Path();
+    vazio.moveTo(z0, y0); vazio.lineTo(z1, y0); vazio.lineTo(z1, y1); vazio.lineTo(z0, y1); vazio.closePath();
+    forma.holes.push(vazio);
+  }
   const m = new THREE.Mesh(new THREE.ShapeGeometry(forma), mat.filme);
   m.rotation.y = Math.PI / 2;
   m.position.x = x;
   cena.add(m);
 }
-oitao(-C / 2, [-PORTA.largura / 2, PORTA.largura / 2, 0, PORTA.altura]);
-oitao(C / 2, [-EXAUSTOR.lado / 2, EXAUSTOR.lado / 2, EXAUSTOR.y - EXAUSTOR.lado / 2, EXAUSTOR.y + EXAUSTOR.lado / 2]);
+const FURO_VENT = [-VENT.lado / 2, VENT.lado / 2, VENT.y - VENT.lado / 2, VENT.y + VENT.lado / 2];
+oitao(-C / 2, [-PORTA.largura / 2, PORTA.largura / 2, 0, PORTA.altura], FURO_VENT);
+oitao(C / 2, FURO_VENT);
+// a porta fica fechada: numa estufa, o ar só entra pelo ventilador da frente
 for (const z of [-PORTA.largura / 2, PORTA.largura / 2]) barra(v(-C / 2, 0, z), v(-C / 2, PORTA.altura, z), 0.07);
 barra(v(-C / 2, PORTA.altura, -PORTA.largura / 2), v(-C / 2, PORTA.altura, PORTA.largura / 2), 0.07);
+malha(new THREE.BoxGeometry(0.025, PORTA.altura - 0.03, PORTA.largura - 0.05),            // folha de policarbonato
+      new THREE.MeshPhysicalMaterial({ color: 0xcfe0ea, roughness: 0.35, transparent: true, opacity: 0.45,
+                                       side: THREE.DoubleSide, depthWrite: false }),
+      -C / 2, PORTA.altura / 2, 0, { sombra: false });
+barra(v(-C / 2, 1.05, -PORTA.largura / 2), v(-C / 2, 1.05, PORTA.largura / 2), 0.05);    // travessa do meio
+malha(new THREE.BoxGeometry(0.05, 0.03, 0.14), mat.metal, -C / 2 - 0.04, 0.95, PORTA.largura / 2 - 0.17);   // maçaneta
 
 // --- canteiros e alfaces -------------------------------------------------------------
 const CAMAS = [-1.6, 0, 1.6], COMP = 8.4, LARG = 1.0, ALT = 0.25, CX = 0.2;
@@ -294,31 +306,35 @@ const luzBomba = malha(new THREE.SphereGeometry(0.05, 16, 12),
                        new THREE.MeshStandardMaterial({ color: COR.azul, emissive: COR.azul, emissiveIntensity: 0.05 }),
                        -C / 2 - 1.15, 0.3, CAMAS[0] - 0.12, { sombra: false });
 
-// --- exaustor no oitão do fundo -------------------------------------------------------
+// --- dois ventiladores, um no alto de cada oitão, no mesmo relé (fanState) -------------------
+// Trabalham em par: o da frente (sobre a porta) puxa o ar de fora e o do fundo joga o ar quente para fora.
+// Com a porta fechada, o ar atravessa a estufa de ponta a ponta.
 const XE = C / 2;
-{
-  const a = EXAUSTOR.lado / 2, y = EXAUSTOR.y;
-  for (const [p, q] of [[v(XE, y - a, -a), v(XE, y - a, a)], [v(XE, y + a, -a), v(XE, y + a, a)],
-                        [v(XE, y - a, -a), v(XE, y + a, -a)], [v(XE, y - a, a), v(XE, y + a, a)]]) {
-    barra(p, q, 0.09, mat.caixa);
+const rotores = [];
+function ventilador(x, fora) {                       // fora: o lado de fora do oitão (-1 na frente, +1 no fundo)
+  const a = VENT.lado / 2, y = VENT.y, s = VENT.lado;
+  for (const [p, q] of [[v(x, y - a, -a), v(x, y - a, a)], [v(x, y + a, -a), v(x, y + a, a)],
+                        [v(x, y - a, -a), v(x, y + a, -a)], [v(x, y - a, a), v(x, y + a, a)]]) {
+    barra(p, q, 0.07, mat.caixa);
   }
-  const grade = malha(new THREE.TorusGeometry(0.43, 0.012, 8, 48), mat.metal, XE + 0.04, y, 0, { sombra: false });
+  const grade = malha(new THREE.TorusGeometry(0.43 * s, 0.012, 8, 48), mat.metal, x + fora * 0.04, y, 0, { sombra: false });
   grade.rotation.y = Math.PI / 2;
-}
-const rotor = new THREE.Group();
-rotor.position.set(XE - 0.02, EXAUSTOR.y, 0);
-cena.add(rotor);
-{
-  const cubo = malha(new THREE.CylinderGeometry(0.07, 0.07, 0.12, 16), mat.pa, 0, 0, 0, { pai: rotor });
+  const rotor = new THREE.Group();
+  rotor.position.set(x - fora * 0.02, y, 0);
+  cena.add(rotor);
+  const cubo = malha(new THREE.CylinderGeometry(0.07 * s, 0.07 * s, 0.12, 16), mat.pa, 0, 0, 0, { pai: rotor });
   cubo.rotation.z = Math.PI / 2;
   for (let k = 0; k < 4; k++) {                     // 4 pás, como na versão SVG
     const braco = new THREE.Group();
     braco.rotation.x = k * Math.PI / 2;
-    const pa = malha(new THREE.BoxGeometry(0.02, 0.36, 0.15), mat.paVent, 0, 0.23, 0, { pai: braco });
+    const pa = malha(new THREE.BoxGeometry(0.02, 0.36 * s, 0.15 * s), mat.paVent, 0, 0.23 * s, 0, { pai: braco });
     pa.rotation.y = 0.45;                            // passo da pá
     rotor.add(braco);
   }
+  rotores.push(rotor);
 }
+ventilador(-C / 2, -1);                              // entrada: puxa o ar de fora
+ventilador(XE, 1);                                   // saída: joga o ar quente para fora
 
 // --- o nó ESP32, na parede da frente ----------------------------------------------------
 malha(new THREE.BoxGeometry(0.07, 0.26, 0.2), mat.caixa, -C / 2 + 0.06, 1.3, 1.55);
@@ -381,16 +397,19 @@ const geoNevoa = new THREE.BufferGeometry();
 geoNevoa.setAttribute('position', new THREE.BufferAttribute(posNevoa, 3));
 geoNevoa.setAttribute('alfa', new THREE.BufferAttribute(alfaNevoa, 1));
 geoNevoa.setAttribute('tamanho', new THREE.BufferAttribute(tamNevoa, 1));
-const nevoa = new THREE.Points(geoNevoa, new THREE.ShaderMaterial({
-  uniforms: { mapa: { value: texturaRedonda() }, cor: { value: new THREE.Color(0xf4f9ff) },
-              escala: { value: escalaPontos() } },
-  vertexShader: `attribute float alfa; attribute float tamanho; uniform float escala; varying float vAlfa;
-    void main() { vAlfa = alfa; vec4 mv = modelViewMatrix * vec4(position, 1.0);
-      gl_PointSize = tamanho * escala / -mv.z; gl_Position = projectionMatrix * mv; }`,
-  fragmentShader: `uniform sampler2D mapa; uniform vec3 cor; varying float vAlfa;
-    void main() { vec4 t = texture2D(mapa, gl_PointCoord); gl_FragColor = vec4(cor, t.a * vAlfa); }`,
-  transparent: true, depthWrite: false,
-}));
+const TEXTURA_REDONDA = texturaRedonda();
+function materialPontos(cor) {                       // pontos redondos com tamanho (m) e transparência próprios
+  return new THREE.ShaderMaterial({
+    uniforms: { mapa: { value: TEXTURA_REDONDA }, cor: { value: new THREE.Color(cor) }, escala: { value: escalaPontos() } },
+    vertexShader: `attribute float alfa; attribute float tamanho; uniform float escala; varying float vAlfa;
+      void main() { vAlfa = alfa; vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = tamanho * escala / -mv.z; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform sampler2D mapa; uniform vec3 cor; varying float vAlfa;
+      void main() { vec4 t = texture2D(mapa, gl_PointCoord); gl_FragColor = vec4(cor, t.a * vAlfa); }`,
+    transparent: true, depthWrite: false,
+  });
+}
+const nevoa = new THREE.Points(geoNevoa, materialPontos(0xf4f9ff));
 nevoa.frustumCulled = false;
 cena.add(nevoa);
 function animarNevoa(ligada, dt) {
@@ -413,6 +432,135 @@ function animarNevoa(ligada, dt) {
   geoNevoa.attributes.position.needsUpdate = true;
   geoNevoa.attributes.alfa.needsUpdate = true;
   geoNevoa.attributes.tamanho.needsUpdate = true;
+}
+
+// vento: linhas de corrente, como numa simulação de fluxo de ar. O ar entra pelo ventilador da frente, desce e
+// se abre sobre os três canteiros (leva o calor de perto das plantas), ondulando de leve, e se junta de novo para
+// sair pelo ventilador do fundo. Com os ventiladores ligados, pulsos claros correm pelas linhas no sentido do ar.
+const AR_X0 = -C / 2 - 1.3, AR_X1 = C / 2 + 1.5;
+const tempoVento = { value: 0 }, forcaVento = { value: 0 };
+const suave = THREE.MathUtils.smoothstep;
+for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) {      // a: o canteiro (a faixa na largura); b: a altura
+  const zBoca = (a - 1) * 0.2, yBoca = VENT.y + (b - 1) * 0.2;  // por onde a linha passa na boca dos ventiladores
+  const zCanteiro = CAMAS[a] + (b - 1) * 0.22, yCanteiro = 0.95 + b * 0.35;   // e sobre o canteiro
+  const pts = [];
+  for (let k = 0; k <= 60; k++) {
+    const x = AR_X0 + (AR_X1 - AR_X0) * k / 60;
+    const w = (x + C / 2) / C;
+    const abre = suave(w, 0, 0.3) * (1 - suave(w, 0.7, 1));   // logo depois de entrar já se abre; perto da saída se junta
+    const fora = Math.max(0, -C / 2 - x, x - C / 2);           // lá fora: funil na entrada, jato na saída
+    const onda = abre * Math.sin(x * 0.9 + a * 2.1 + b * 1.3);  // o vento ondula de leve
+    pts.push(new THREE.Vector3(
+      x,
+      yBoca + (yBoca - VENT.y) * 1.2 * fora + (yCanteiro - yBoca) * abre + 0.1 * onda,
+      zBoca * (1 + 1.2 * fora) + (zCanteiro - zBoca) * abre + 0.14 * onda));
+  }
+  const material = new THREE.ShaderMaterial({
+    uniforms: { tempo: tempoVento, forca: forcaVento, fase: { value: Math.random() }, cor: { value: new THREE.Color(0xe8f6ff) } },
+    vertexShader: `varying float vU; void main() { vU = uv.x; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform float tempo, forca, fase; uniform vec3 cor; varying float vU;
+      void main() {
+        float f = fract(vU * 8.0 - tempo + fase);                          // 8 pulsos por linha, andando para o fundo
+        float pulso = pow(f, 4.0);                                         // cabeça clara, cauda que some
+        float bordas = smoothstep(0.0, 0.07, vU) * (1.0 - smoothstep(0.9, 1.0, vU));
+        gl_FragColor = vec4(cor, forca * bordas * (0.16 + 0.84 * pulso));  // a linha fica de leve; o pulso corre por ela
+      }`,
+    transparent: true, depthWrite: false,
+  });
+  const linha = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 160, 0.03, 6, false), material);
+  linha.frustumCulled = false;
+  cena.add(linha);
+}
+function animarVento(forca, dt) {                    // forca: 0 parado, 1 com os ventiladores a toda
+  forcaVento.value = forca;
+  tempoVento.value += dt * 1.5 * forca;              // ~2,4 m/s na tela (só para ver o caminho do ar)
+}
+
+// umidade do ar: uma névoa azulada bem leve, mais densa quanto maior a umidade relativa do DHT22.
+// A transpiração das alfaces solta umidade sobre os canteiros e a névoa dos bicos vira umidade no ar;
+// com os ventiladores ligados, o ar úmido é levado para o fundo e sai pelo ventilador.
+const N_UMID = 420;
+const posUm = new Float32Array(N_UMID * 3), alfaUm = new Float32Array(N_UMID), tamUm = new Float32Array(N_UMID);
+const velUm = new Float32Array(N_UMID * 3), idadeUm = new Float32Array(N_UMID), someUm = new Float32Array(N_UMID);
+const estadoUm = new Uint8Array(N_UMID);             // 0 fora de uso, 1 no ar da estufa, 2 saindo pelo ventilador, 3 sumindo
+const geoUm = new THREE.BufferGeometry();
+geoUm.setAttribute('position', new THREE.BufferAttribute(posUm, 3));
+geoUm.setAttribute('alfa', new THREE.BufferAttribute(alfaUm, 1));
+geoUm.setAttribute('tamanho', new THREE.BufferAttribute(tamUm, 1));
+const COR_UMIDADE = new THREE.Color(0xa9d4ff);
+const umidade = new THREE.Points(geoUm, materialPontos(COR_UMIDADE));
+umidade.frustumCulled = false;
+cena.add(umidade);
+function nascerUmidade(i, daNevoa) {
+  const k = i * 3;
+  if (daNevoa) {                                     // a névoa dos bicos evapora e vira umidade
+    const b = BICOS[Math.floor(Math.random() * BICOS.length)];
+    posUm.set([b.x + (Math.random() - 0.5) * 1.2, b.y - 0.1 - Math.random() * 0.6, b.z + (Math.random() - 0.5) * 1.0], k);
+  } else {                                           // a transpiração sobe dos canteiros
+    const z = CAMAS[Math.floor(Math.random() * CAMAS.length)] + (Math.random() - 0.5) * 0.9;
+    posUm.set([CX + (Math.random() - 0.5) * (COMP - 0.6), ALT + 0.3 + Math.random() * 1.5, z], k);
+  }
+  velUm.set([(Math.random() - 0.5) * 0.12, 0.02 + Math.random() * 0.05, (Math.random() - 0.5) * 0.12], k);
+  idadeUm[i] = 0; someUm[i] = 1; estadoUm[i] = 1;
+  tamUm[i] = 0.8 + Math.random() * 0.8;
+}
+function animarUmidade(densidade, forca, comNevoa, dt) {
+  let noAr = 0;
+  for (let i = 0; i < N_UMID; i++) if (estadoUm[i] === 1) noAr++;
+  const alvo = Math.round(N_UMID * densidade);
+  let nascer = Math.min(Math.max(0, alvo - noAr), Math.ceil(N_UMID * dt * (comNevoa ? 0.5 : 0.25)));   // aos poucos
+  let sumir = forca > 0.3 ? 0 : Math.min(Math.max(0, noAr - alvo), Math.ceil(N_UMID * dt * 0.15));   // ventilando, sai pelo fundo
+  const xFundo = C / 2 - 0.15, boca = VENT.lado / 2;
+  for (let i = 0; i < N_UMID; i++) {
+    const k = i * 3;
+    if (estadoUm[i] === 0) {
+      if (nascer <= 0) { alfaUm[i] = 0; continue; }
+      nascerUmidade(i, comNevoa && Math.random() < 0.7);
+      nascer--;
+    } else if (estadoUm[i] === 1 && sumir > 0) {
+      estadoUm[i] = 3; sumir--;
+    }
+    idadeUm[i] += dt;
+    // o ar parado mexe pouco: um passeio lento, que sobe devagar (o ar úmido e quente sobe)
+    velUm[k] += (Math.random() - 0.5) * 0.2 * dt; velUm[k + 1] += (Math.random() - 0.52) * 0.1 * dt; velUm[k + 2] += (Math.random() - 0.5) * 0.2 * dt;
+    for (let d = 0; d < 3; d++) velUm[k + d] *= 1 - dt * 0.3;
+    let x = posUm[k] + velUm[k] * dt, y = posUm[k + 1] + velUm[k + 1] * dt, z = posUm[k + 2] + velUm[k + 2] * dt;
+    if (forca > 0.01) {                              // ventilando: o ar anda para o fundo e se junta na boca do ventilador
+      const w = THREE.MathUtils.clamp((x + C / 2) / C, 0, 1), puxa = forca * 2.5 * w * w * w;
+      x += forca * 1.3 * dt;
+      y += (VENT.y - y) * puxa * dt;
+      z += -z * puxa * dt;
+    }
+    if (estadoUm[i] !== 2) {                         // dentro da estufa: o filme segura o ar
+      if (x > xFundo) {
+        if (forca > 0.3 && Math.abs(z) < boca && Math.abs(y - VENT.y) < boca) estadoUm[i] = 2;
+        else { x = xFundo; velUm[k] = -Math.abs(velUm[k]); }
+      }
+      if (estadoUm[i] !== 2) {
+        x = Math.max(x, -C / 2 + 0.15);
+        z = THREE.MathUtils.clamp(z, -L / 2 + 0.15, L / 2 - 0.15);
+        y = THREE.MathUtils.clamp(y, ALT + 0.15, alturaTelhado(z) - 0.2);
+      }
+    } else {
+      x += forca * 1.2 * dt;                         // lá fora, o jato leva e a umidade se dilui
+      if (forca < 0.3) estadoUm[i] = 3;              // os ventiladores pararam: o que estava saindo se dilui ali
+    }
+    posUm[k] = x; posUm[k + 1] = y; posUm[k + 2] = z;
+    let a = 0.2 * Math.min(1, idadeUm[i] / 1.5);
+    if (estadoUm[i] === 2) {
+      const fora = (x - C / 2) / 1.8;
+      a *= Math.max(0, 1 - fora);
+      if (fora >= 1) estadoUm[i] = 0;
+    } else if (estadoUm[i] === 3) {
+      someUm[i] -= dt / 2;
+      a *= Math.max(0, someUm[i]);
+      if (someUm[i] <= 0) estadoUm[i] = 0;
+    }
+    alfaUm[i] = estadoUm[i] === 0 ? 0 : a;
+  }
+  geoUm.attributes.position.needsUpdate = true;
+  geoUm.attributes.alfa.needsUpdate = true;
+  geoUm.attributes.tamanho.needsUpdate = true;
 }
 
 // --- sensores: haste, placa e um ponto colorido pela faixa ------------------------------
@@ -466,7 +614,7 @@ const DIREITA = ['vent', 'teto', 'dht', 'fora', 'solo'];
 const ANCORAS = {
   bh: v(BH.x, 1.4, BH.z), lampadas: v(-2, Y_LED, CAMAS[2]), caixa: v(CAIXA.x, CAIXA.base + CAIXA.h + 0.45, CAIXA.z),
   bomba: v(-C / 2 - 1.15, 0.32, CAMAS[0] - 0.12), esp: v(-C / 2 + 0.06, 1.5, 1.55), nevoa: v(-C / 2 - 1.15, 0.27, -0.75),
-  vent: v(XE, EXAUSTOR.y + 0.55, 0), teto: v(BH_TETO.x, H_CUMEEIRA + 0.38, 0), dht: v(DHT.x, 1.7, DHT.z),
+  vent: v(XE, VENT.y + VENT.lado / 2 + 0.08, 0), teto: v(BH_TETO.x, H_CUMEEIRA + 0.38, 0), dht: v(DHT.x, 1.7, DHT.z),
   fora: v(FORA.x, 2.2, FORA.z), solo: v(SOLO.x, ALT + 0.35, SOLO.z),
 };
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -542,9 +690,38 @@ function preencher(c, cor, titulo, valor, detalhe = '') {     // o mesmo cartão
 
 let alvoLuz = 1, luzAtual = 1, alvoGiro = 0, giro = 0, bombaLigada = false, alvoAgua = 0.95, nivel = 0.95;
 let alvoMolhado = 0.5, molhado = 0.5, lampadasLigadas = false, brilhoLed = 0, nevoaLigada = false;
+let alvoUmidade = 0.3, umidadeAtual = 0.3;           // 0 a 1: quanto da névoa de umidade está no ar
 let ultimaResposta = 0, ultimaMedida = null, falha = null, semNo = false, primeira = true, acelerado = false;
 
+// --- o gêmeo digital (estufa/gemeo): o que ele prevê, decide e estranha -------------------------
+function mostrarGemeo(g) {
+  const caixa = document.getElementById('gemeo');
+  if (!g) {
+    caixa.innerHTML = '<h2>Gêmeo digital</h2><p class="fraco">aguardando o serviço gemeo (http://localhost:3004)…</p>';
+    return;
+  }
+  const n = (x, c = 1) => x == null ? '—' :
+    Number(x).toLocaleString('pt-BR', { minimumFractionDigits: c, maximumFractionDigits: c });
+  const comanda = String(g.twinMode || '').startsWith('gemeo');
+  const anomalia = g.anomaly && g.anomaly !== 'nenhuma';
+  const irriga = g.hoursToIrrigation == null ? 'nenhuma prevista em 24 h'
+    : g.hoursToIrrigation === 0 ? 'agora' : `em ${n(g.hoursToIrrigation)} h`;
+  const agua = g.nextIrrigationWater == null ? ''
+    : ` · ${n(g.nextIrrigationWater, 0)} L (a caixa vai a ${n(g.tankAfterNextIrrigation, 0)} L)`;
+  caixa.innerHTML =
+    `<h2>Gêmeo digital <span class="selo ${comanda ? 'ok' : ''}">${comanda ? 'observa e comanda' : 'só observa: sombra'}</span></h2>` +
+    `<p><b>Daqui a 1 h:</b> ${n(g.temperatureForecast1h)} ± ${n(g.temperatureForecast1hUncertainty)} °C · solo ${n(g.soilMoistureForecast1h)} % · VPD ${n(g.vpdForecast1h, 2)} kPa</p>` +
+    `<p><b>Acerto:</b> a previsão de 1 h erra, em média, ${n(g.forecastMae1h, 2)} °C</p>` +
+    `<p><b>Próxima irrigação:</b> ${irriga}${agua}</p>` +
+    `<p><b>Última decisão:</b> ${escapar(g.lastDecision || '—')} <span class="fraco">· ${n(g.decisionsCount, 0)} no total</span></p>` +
+    `<p><b>Comandos:</b> ${n(g.commandsConfirmed, 0)} confirmados pela ESP32 · ${n(g.commandsUnconfirmed, 0)} sem confirmação <span class="fraco">· notificações repetidas ${n(g.droppedNotifications, 0)}, medidas perdidas ${n(g.lostMeasurements, 0)}</span></p>` +
+    `<p class="${anomalia ? 'alerta' : ''}"><b>Anomalia:</b> ${escapar(g.anomaly || '—')}</p>`;
+}
+
 function aplicar(estado) {
+  if (window.narrar) narrar(estado);                  // modo tudo (narrador.js)
+  if (window.modos) modos(estado);                    // seletor de modo (modos.js)
+  mostrarGemeo(estado.gemeo);
   const no = estado.no || {}, clima = estado.clima || {};
   const e = Object.assign({}, PADRAO, estado.estufa || {});
   semNo = !estado.no;
@@ -552,6 +729,7 @@ function aplicar(estado) {
   const solo = no.soilMoisture, lux = no.illuminance, luxFora = no.outdoorIlluminance;
   lampadasLigadas = no.lampState === 'ON';
   nevoaLigada = no.mistState === 'ON';
+  alvoUmidade = h == null ? 0.3 : Math.min(1, Math.max(0.05, (h - 0.45) / 0.45));   // UR 45 % quase nada, 90 % cheia
 
   const ct = corTemperatura(t, e), cv = corVpd(vpd), cs = corSolo(solo, e);
   pintar(mDht, ct);
@@ -584,8 +762,8 @@ function aplicar(estado) {
   const ventOn = no.fanState === 'ON';
   alvoGiro = ventOn ? 16 : 0;
   mat.paVent.color.setHex(ventOn ? COR.verde : COR.cinza);          // pás verdes ligado, cinza desligado
-  preencher(rot.vent, ventOn ? 'verde' : 'cinza', `Ventilador · ${num(no.fanRatedPower, 0)} W`,
-            ventOn ? 'Ligado' : 'Desligado', `liga ≥ ${e.fanOnTemperature} °C · desliga ≤ ${e.fanOffTemperature} °C`);
+  preencher(rot.vent, ventOn ? 'verde' : 'cinza', `2 ventiladores · ${num(no.fanRatedPower, 0)} W`,
+            ventOn ? 'Ligados' : 'Desligados', `liga ≥ ${e.fanOnTemperature} °C · desliga ≤ ${e.fanOffTemperature} °C`);
 
   const capacidade = no.tankCapacity || 500, litros = no.tankWaterVolume, minimo = e.irrigationMinTankVolume;
   const noMinimo = litros != null && litros < minimo;         // a ESP32 bloqueia a bomba: não roda a seco
@@ -617,6 +795,7 @@ function aplicar(estado) {
   if (primeira) {                                   // ao abrir a página, já começa no estado certo
     luzAtual = alvoLuz;
     giro = alvoGiro;
+    umidadeAtual = alvoUmidade;
     nivel = alvoAgua;
     molhado = alvoMolhado;
     brilhoLed = lampadasLigadas ? 1 : 0;
@@ -659,8 +838,9 @@ async function atualizar() {
   }
   mostrarStatus();
 }
-// lê a cada 2 s; no modo demonstração, a cada 1 s (uma irrigação de 24 min simulados dura ~2 s na tela)
-(async function ciclo() { await atualizar(); setTimeout(ciclo, acelerado ? 1000 : 2000); })();
+// lê a cada 2 s; com o tempo acelerado, a cada 0,5 s (a 8x, uma irrigação de 24 min simulados dura ~2,5 s
+// na tela, e a narração do modo tudo não pode perder medidas)
+(async function ciclo() { await atualizar(); setTimeout(ciclo, acelerado ? 500 : 2000); })();
 setInterval(mostrarStatus, 1000);
 
 // link para o painel: no Codespace, troca a porta 3003 pela 3002 no endereço
@@ -686,7 +866,11 @@ renderer.setAnimationLoop(() => {
   const hAgua = Math.max(0.005, CAIXA.hAgua * nivel);
   agua.scale.y = hAgua;
   agua.position.y = CAIXA.base + 0.02 + hAgua / 2;
-  rotor.rotation.x -= giro * dt;
+  for (const r of rotores) r.rotation.x -= giro * dt;
+  animarVento(giro / 16, dt);
+  umidadeAtual += (alvoUmidade - umidadeAtual) * Math.min(1, dt * 0.5);
+  animarUmidade(umidadeAtual, giro / 16, nevoaLigada, dt);
+  umidade.material.uniforms.cor.value.copy(COR_UMIDADE).multiplyScalar(0.45 + 0.55 * luzAtual);   // à noite, mais apagada
   mat.tubo.emissiveIntensity = bombaLigada ? 0.55 + 0.35 * Math.sin(t * 5) : Math.max(0, mat.tubo.emissiveIntensity - dt);
   luzBomba.material.emissiveIntensity = bombaLigada ? 1.8 : 0.05;
   molhado += (alvoMolhado - molhado) * Math.min(1, dt * 1.5);
@@ -710,5 +894,5 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
   posicionarColunas();
-  nevoa.material.uniforms.escala.value = escalaPontos();
+  nevoa.material.uniforms.escala.value = umidade.material.uniforms.escala.value = escalaPontos();
 });

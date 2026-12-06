@@ -48,7 +48,8 @@ services:
       - NOITE_LUX=500       # abaixo disso é noite: lâmpadas desligadas (premissa)
       - LIGA_NEBLINA=1.25   # nebulização: VPD em kPa (mistOnVaporPressureDeficit …)
       - DESLIGA_NEBLINA=0.95
-      - PERIODO_LUZ=600     # um "dia" simulado dura 10 min
+      - PERIODO_LUZ=1200    # um dia de 24 h dura 20 min: cada medida vale 6 min (Aula 2: 4 a 10 amostras por subida)
+      - AMPLITUDE_FORA=6    # °C: o ciclo diário lá fora, como na estufa do curso (Aula 2)
       - PICO_LUX=50000      # sol ao meio-dia, lá fora (premissa da simulação)
       - TRANSMISSAO=0.68    # fração da luz de fora que chega às plantas (premissa)
       - LAMPADA_LUX=5400    # luz das lâmpadas no sensor de dentro: 100 µmol/m²/s ÷ 0,0185 (premissa)
@@ -61,6 +62,8 @@ services:
       - NEBLINA_LPM=1       # 10 nebulizadores × 6 L/h (mistFlowRate = 60 L/h)
       - ACELERACAO=${ACELERACAO:-1}   # modo demonstração: 6 = tudo 6x mais rápido (bash estufa/demo.sh)
       - SOLO_INICIAL=${SOLO_INICIAL:-} # % no começo; vazio = sorteado (36 a 42 %). O demo.sh começa em 31 %: a aspersão liga logo
+      - HORA_INICIAL=${HORA_INICIAL:-} # hora simulada da partida; vazio = 6 h (nascer do sol)
+      - CONTROLE_PORTA=8081 # troca de modo sem recriar o contêiner (seletor das páginas, demo.sh); só na rede interna
 
   # --- O clima externo no histórico (tenant estufa) ---------------------------------
   gravador-clima:
@@ -97,6 +100,38 @@ services:
       - FIWARE_SERVICE=estufa
       - FIWARE_SERVICEPATH=/
       - PORTA=3003
+      - ESP32_CONTROLE=http://esp32-estufa:8081   # o seletor de modo das páginas (só a ESP32 simulada tem)
+      - GEMEO=http://gemeo:3004                   # ...que também recomeça o gêmeo do zero
+
+  # --- O gêmeo digital (Aula 9) --------------------------------------------------------
+  gemeo:
+    # Recebe cada medida do Orion (subscrição), sincroniza o modelo (Kalman), prevê 1 h e 24 h,
+    # detecta anomalias e COMANDA a ESP32 pelo Orion (ventilador, aspersão e névoa antecipados).
+    # Estado: http://localhost:3004/estado · cenário: http://localhost:3004/e-se?fanOnTemperature=26
+    # Para comparar com uma sombra digital (só observa): GEMEO_COMANDA=0 docker compose up -d gemeo
+    build: ../estufa/gemeo
+    image: pel220/gemeo:1.0
+    hostname: gemeo
+    container_name: gemeo
+    depends_on:
+      - orion
+    ports:
+      - "3004:3004"
+    environment:
+      - ORION=http://orion:1026
+      - FIWARE_SERVICE=estufa
+      - FIWARE_SERVICEPATH=/
+      - PORTA=3004
+      - GEMEO_URL=http://gemeo:3004/notify   # nome do serviço: quem chama é o Orion, de dentro da rede
+      - GEMEO_COMANDA=${GEMEO_COMANDA:-1}
+      - INTERVALO=5         # o relógio da ESP32: cada medida vale 5 × 86 400 / 1 200 = 360 s simulados
+      - PERIODO_LUZ=1200
+      - AMPLITUDE_FORA=6
+    healthcheck:            # a imagem é python:slim, sem curl: o próprio Python confere o /saude
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:3004/saude', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
 
   # --- O painel do grupo (marco da Aula 8) -----------------------------------------
   grafana-estufa:

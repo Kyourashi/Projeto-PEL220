@@ -58,8 +58,10 @@
  Física simplificada, com UM relógio simulado, para o painel de 30 minutos
  mostrar vários dias e vários ciclos:
    - um dia de 24 h dura PERIODO_LUZ segundos de verdade: a compressão é
-     86 400 / PERIODO_LUZ (144 com 600 s), e cada medida vale
-     DT_SIM = INTERVALO × compressão segundos simulados (5 s → 12 min).
+     86 400 / PERIODO_LUZ (72 com 1 200 s), e cada medida vale
+     DT_SIM = INTERVALO × compressão segundos simulados (5 s → 6 min). Com o
+     tau de 15 min da estufa ventilada, o tempo de subida (2,2 tau = 33 min)
+     tem 5,5 amostras: dentro das 4 a 10 da regra de controle digital (Aula 2).
      Tudo usa esse relógio: calor, solo, água, boia e névoa (antes a água
      corria em minutos de verdade e o resto em tempo simulado);
    - luz: metade do dia com sol, metade de noite; ao meio-dia, lá fora, chega
@@ -68,10 +70,13 @@
    - temperatura de fora: a média é a temperatura REAL agora (clima-externo,
      Open-Meteo; sem ele, TEMP_FORA_PADRAO), mais o ciclo do dia simulado
      (± AMPLITUDE_FORA: frio de madrugada, máximo no meio da tarde);
-   - a estufa troca calor com fora: fechada, tende a fora + 1,5 °C + 12 °C
-     ao sol pleno (efeito estufa), com constante de tempo de 4 h; ventilada,
-     a fora + 0,5 °C + 3 °C ao sol, em 1 h; a névoa tira 2,5 °C. Ventilar
-     não esfria abaixo de fora: num dia quente, o ventilador não dá conta;
+   - calor: o balanço de energia da Aula 2, C dT/dt = K (T_fora - T) + S(t),
+     com tau = C/K = 39 min fechada e 15 min ventilada (K maior pela renovação
+     de ar). Cada passo é a solução exata dessa equação com S constante:
+     T tende a T_fora + S/K, com S/K = 1,5 °C + 12 °C ao sol pleno fechada e
+     o mesmo S dividido pelo K maior ventilada (x 15/39); a névoa tira 2,5 °C.
+     Ventilar não esfria abaixo de fora: num dia quente, o ventilador não dá
+     conta, e a névoa ajuda (a "prova vira requisito de projeto", Aula 2);
    - a umidade do ar muda devagar: cai com o calor, o sol e a ventilação,
      e sobe com o solo úmido, com a água da aspersão e com a névoa;
    - solo: balanço de água em litros na camada que o sensor vê (AREA_CANTEIROS
@@ -86,11 +91,11 @@
    INTERVALO (5) s · LIGA_VENT (24) · DESLIGA_VENT (22) · LIGA_BOMBA (30)
    DESLIGA_BOMBA (45) · LIGA_LUZ (15000) lx · DESLIGA_LUZ (20000) lx · NOITE_LUX (500) lx
    LIGA_NEBLINA (1.25) kPa · DESLIGA_NEBLINA (0.95) kPa
-   PERIODO_LUZ (600) s · PICO_LUX (50000) lx · TRANSMISSAO (0.68) · LAMPADA_LUX (5400) lx
+   PERIODO_LUZ (1200) s · PICO_LUX (50000) lx · TRANSMISSAO (0.68) · LAMPADA_LUX (5400) lx
    CAIXA_LITROS (500) · VAZAO_LPM (18) · BOIA_LPM (3) · NEBLINA_LPM (1)
    CAIXA_MINIMA (100) · CAIXA_RETOMA (150) · CAIXA_INICIAL (vazio: sorteada entre 92 e 98 %)
    ACELERACAO (1): modo demonstração, a mesma simulação N vezes mais rápida (bash estufa/demo.sh)
-   CLIMA_URL (http://clima-externo:3010/health) · TEMP_FORA_PADRAO (20) °C · AMPLITUDE_FORA (5) °C
+   CLIMA_URL (http://clima-externo:3010/health) · TEMP_FORA_PADRAO (20) °C · AMPLITUDE_FORA (6) °C
    AREA_CANTEIROS (25.2) m² · PROF_SOLO (0.08) m · EFICIENCIA (0.85) · CAPACIDADE_CAMPO (50) %
 ============================================================================
 """
@@ -99,8 +104,11 @@ import json
 import math
 import os
 import random
+import threading
 import time
 import urllib.request
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import paho.mqtt.client as mqtt
 
@@ -121,7 +129,7 @@ DESLIGA_LUZ = float(os.getenv("DESLIGA_LUZ", "20000"))
 NOITE_LUX = float(os.getenv("NOITE_LUX", "500"))         # abaixo disso é noite (premissa)
 LIGA_NEBLINA = float(os.getenv("LIGA_NEBLINA", "1.25"))  # VPD, kPa
 DESLIGA_NEBLINA = float(os.getenv("DESLIGA_NEBLINA", "0.95"))
-PERIODO_LUZ = float(os.getenv("PERIODO_LUZ", "600"))
+PERIODO_LUZ = float(os.getenv("PERIODO_LUZ", "1200"))
 # Modo demonstração: a mesma simulação, N vezes mais rápida. Cada passo continua valendo INTERVALO
 # segundos simulados (a física não muda); só o relógio de verdade anda N vezes mais depressa:
 # publica a cada INTERVALO/N s e o dia dura PERIODO_LUZ/N s. Use: bash estufa/demo.sh
@@ -139,18 +147,19 @@ BOIA_LPM = float(os.getenv("BOIA_LPM", "3"))             # reposição pela boia
 NEBLINA_LPM = float(os.getenv("NEBLINA_LPM", "1"))       # 10 nebulizadores × 6 L/h (premissa)
 CLIMA_URL = os.getenv("CLIMA_URL", "http://clima-externo:3010/health")   # temperatura real lá fora (Open-Meteo)
 TEMP_FORA_PADRAO = float(os.getenv("TEMP_FORA_PADRAO", "20"))   # °C, sem o clima-externo no ar
-AMPLITUDE_FORA = float(os.getenv("AMPLITUDE_FORA", "5"))   # °C: meia amplitude do ciclo diário lá fora (premissa)
+AMPLITUDE_FORA = float(os.getenv("AMPLITUDE_FORA", "6"))   # °C: meia amplitude do ciclo diário lá fora (a da Aula 2)
 AREA_CANTEIROS = float(os.getenv("AREA_CANTEIROS", "25.2"))  # m²: 3 canteiros de 8,4 × 1,0 m
 PROF_SOLO = float(os.getenv("PROF_SOLO", "0.08"))         # m: camada que o sensor capacitivo vê (premissa)
 EFICIENCIA = float(os.getenv("EFICIENCIA", "0.85"))       # fração da água da aspersão que chega à terra (premissa)
 CAPACIDADE_CAMPO = float(os.getenv("CAPACIDADE_CAMPO", "50"))   # %: acima disso a água drena (premissa)
 
 # Um relógio só: um dia de 24 h dura PERIODO_LUZ s, então cada medida vale DT_SIM s simulados.
-COMPRESSAO = 86400 / PERIODO_LUZ                         # 144 com o dia de 600 s
-DT_SIM = INTERVALO * COMPRESSAO                          # 720 s = 12 min simulados por medida
+COMPRESSAO = 86400 / PERIODO_LUZ                         # 72 com o dia de 1 200 s
+DT_SIM = INTERVALO * COMPRESSAO                          # 360 s = 6 min simulados por medida
 MIN_SIM = DT_SIM / 60                                    # minutos simulados por medida (para as vazões em L/min)
 L_POR_PONTO = AREA_CANTEIROS * PROF_SOLO * 10            # L de água para 1 ponto (%) de umidade do solo
-TAU_FECHADA, TAU_VENTILADA = 4 * 3600, 3600              # s: constante de tempo da troca de calor com fora
+TAU_FECHADA, TAU_VENTILADA = 39 * 60, 15 * 60            # s: tau = C/K da estufa do curso (Aula 2)
+RAZAO_K = TAU_VENTILADA / TAU_FECHADA                    # K_fechada / K_ventilada: o mesmo S esquenta menos
 
 TOPICO_MEDIDAS = f"/json/{CHAVE}/{DEVICE_ID}/attrs"
 TOPICO_COMANDOS = f"/{CHAVE}/{DEVICE_ID}/cmd"
@@ -159,18 +168,28 @@ TOPICO_RESULTADO = f"/json/{CHAVE}/{DEVICE_ID}/cmdexe"
 # ---------------------------------------------------------------------------
 # 2. "Hardware" simulado
 # ---------------------------------------------------------------------------
-inicio = time.time()
-temperatura = random.uniform(20.5, 22.5)
-umidade = random.uniform(0.76, 0.82)                     # umidade relativa do ar, de 0 a 1
-SOLO_INICIAL = os.getenv("SOLO_INICIAL", "")             # % no começo; vazio = sorteado (o demo.sh começa seco)
-solo = float(SOLO_INICIAL) if SOLO_INICIAL else random.uniform(36.0, 42.0)
-caixa = float(CAIXA_INICIAL) if CAIXA_INICIAL else CAIXA_LITROS * random.uniform(0.92, 0.98)   # litros na caixa
-vazao = 0.0                                              # L/min no cano depois da bomba
-ventilador = False                                      # estado seguro: tudo começa desligado
-bomba = False
-bomba_bloqueada = False                                 # proteção: caixa no mínimo
-lampadas = False
-neblina = False
+SOLO_INICIAL = os.getenv("SOLO_INICIAL", "")             # % no começo; vazio = sorteado
+HORA_INICIAL = os.getenv("HORA_INICIAL", "")             # hora simulada da partida; vazio = 6 h (nascer do sol)
+
+
+def partida(solo_ini="", caixa_ini="", hora=""):
+    """A placa ligando: tudo desligado (estado seguro) e o ar sorteado; solo, caixa e hora sorteados ou os
+    pedidos. Roda ao ligar e a cada troca de modo (seletor das páginas 3D e SVG, ou bash estufa/demo.sh)."""
+    global inicio, temperatura, umidade, solo, caixa, vazao, ventilador, bomba, bomba_bloqueada, lampadas, neblina
+    global partida_em, hora_partida
+    h = 6.0 if hora in (None, "") else float(hora)    # o sol nasce às 6 h e se põe às 18 h
+    partida_em, hora_partida = time.time(), h            # o relógio simulado: hora h neste instante
+    inicio = time.time() - ((h - 6) / 24 % 1) * PERIODO_LUZ / ACELERACAO
+    temperatura = random.uniform(20.5, 22.5)
+    umidade = random.uniform(0.76, 0.82)                 # umidade relativa do ar, de 0 a 1
+    solo = float(solo_ini) if solo_ini not in (None, "") else random.uniform(36.0, 42.0)
+    caixa = float(caixa_ini) if caixa_ini not in (None, "") else CAIXA_LITROS * random.uniform(0.92, 0.98)
+    vazao = 0.0                                          # L/min no cano depois da bomba
+    ventilador = bomba = lampadas = neblina = False      # estado seguro: tudo começa desligado
+    bomba_bloqueada = False                              # proteção: caixa no mínimo
+
+
+partida(SOLO_INICIAL, CAIXA_INICIAL, HORA_INICIAL)
 
 
 def fase_do_dia():
@@ -222,9 +241,9 @@ def passo_fisico(fora):
 
     # calor: a estufa tende a um equilíbrio com fora, mais depressa com o ventilador ligado
     if ventilador:
-        alvo, tau = t_fora + 0.5 + 3.0 * luz, TAU_VENTILADA
+        alvo, tau = t_fora + (1.5 + 12.0 * luz) * RAZAO_K, TAU_VENTILADA   # mesmo S, K maior
     else:
-        alvo, tau = t_fora + 1.5 + 12.0 * luz, TAU_FECHADA
+        alvo, tau = t_fora + 1.5 + 12.0 * luz, TAU_FECHADA                 # T_fora + S/K
     alvo -= 2.5 if neblina else 0.0                     # a névoa evapora e esfria o ar
     temperatura += (1 - math.exp(-DT_SIM / tau)) * (alvo - temperatura) + random.uniform(-0.12, 0.12)
 
@@ -355,6 +374,82 @@ def ao_receber(cliente, userdata, msg):
 
 
 # ---------------------------------------------------------------------------
+# 3b. Controle da simulação (só na ESP32 SIMULADA; a placa real não tem)
+# ---------------------------------------------------------------------------
+# O seletor de modo das páginas 3D e SVG (pelo estufa-3d) e o bash estufa/demo.sh trocam o modo aqui, sem
+# recriar o contêiner: POST /simulacao {"modo", "aceleracao", "solo", "caixa", "hora", "atraso"}. A placa
+# recomeça do estado de partida; com "atraso", fica muda esse tempo antes (o modo tudo apresenta a estufa).
+# A porta só existe na rede interna do Docker: o compose não a publica.
+CONTROLE_PORTA = int(os.getenv("CONTROLE_PORTA", "8081"))
+modo = os.getenv("MODO_SIMULACAO", "") or ("normal" if ACELERACAO == 1 else "demo")
+modo_desde = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+pedido = None
+esperando = False                                    # no atraso do pedido, a placa está muda
+acordar = threading.Event()                             # interrompe a espera entre medidas
+
+
+def numero(valor, minimo, maximo):
+    """None se vier vazio; senão, o número dentro da faixa (ValueError se não for número)."""
+    return None if valor in (None, "") else min(max(float(valor), minimo), maximo)
+
+
+class Controle(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path.split("?")[0] != "/simulacao":
+            return self._json(404, {"erro": "use /simulacao"})
+        self._json(200, {"modo": modo, "desde": modo_desde, "aceleracao": ACELERACAO, "religando": pedido is not None or esperando,
+                         "dia_s": round(PERIODO_LUZ / ACELERACAO, 2), "medida_s": round(INTERVALO / ACELERACAO, 3),
+                         "partida": datetime.fromtimestamp(partida_em, timezone.utc).isoformat(timespec="milliseconds"),
+                         "hora_partida": hora_partida})
+
+    def do_POST(self):
+        global modo, modo_desde, pedido
+        if self.path.split("?")[0] != "/simulacao":
+            return self._json(404, {"erro": "use /simulacao"})
+        try:
+            corpo = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+            novo = {"aceleracao": numero(corpo.get("aceleracao"), 1, 20) or 1.0,
+                    "solo": numero(corpo.get("solo"), 5, 80), "caixa": numero(corpo.get("caixa"), 0, CAIXA_LITROS),
+                    "hora": numero(corpo.get("hora"), 0, 24), "atraso": numero(corpo.get("atraso"), 0, 60) or 0.0}
+        except (ValueError, TypeError, AttributeError):
+            return self._json(400, {"erro": "JSON inválido ou valor que não é número"})
+        modo = "".join(c for c in str(corpo.get("modo") or "personalizado") if c.isalnum())[:20] or "personalizado"
+        modo_desde = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+        pedido = novo
+        acordar.set()                                   # não espera o fim do intervalo atual
+        self._json(202, {"modo": modo, "desde": modo_desde, **novo})
+
+    def _json(self, status, corpo):
+        bruto = json.dumps(corpo, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(bruto)))
+        self.end_headers()
+        self.wfile.write(bruto)
+
+    def log_message(self, formato, *args):
+        pass
+
+
+def aplicar_pedido():
+    """Troca de modo: espera o atraso (muda), ajusta a aceleração e recomeça do estado de partida."""
+    global pedido, ACELERACAO, esperando
+    p, pedido = pedido, None
+    if p["atraso"]:
+        print(f"simulação -> modo {modo}: a placa religa em {p['atraso']:.0f} s", flush=True)
+        acordar.clear()
+        esperando = True
+        interrompido = acordar.wait(p["atraso"]) and pedido
+        esperando = False
+        if interrompido:                              # outro pedido no meio da espera: vale o novo
+            return
+    ACELERACAO = p["aceleracao"]
+    partida(p["solo"], p["caixa"], p["hora"])
+    print(f"simulação -> modo {modo}: {ACELERACAO:g}x (um dia em {PERIODO_LUZ / ACELERACAO:.0f} s), "
+          f"solo {solo:.1f} %, caixa {caixa:.0f} L, partida às {p['hora'] if p['hora'] is not None else 6:g} h", flush=True)
+
+
+# ---------------------------------------------------------------------------
 # 4. Laço principal
 # ---------------------------------------------------------------------------
 cliente = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"{DEVICE_ID}-{os.getpid()}")
@@ -370,6 +465,8 @@ while True:                                             # o broker pode subir de
         time.sleep(3)
 
 cliente.loop_start()                                    # a rede roda à parte; o laço só mede
+threading.Thread(target=ThreadingHTTPServer(("0.0.0.0", CONTROLE_PORTA), Controle).serve_forever, daemon=True).start()
+print(f"controle da simulação em :{CONTROLE_PORTA} (POST /simulacao) · modo {modo}", flush=True)
 print(f"relógio simulado: cada medida vale {DT_SIM / 60:.0f} min (compressão {COMPRESSAO:.0f}x); "
       f"1 ponto de umidade do solo = {L_POR_PONTO:.1f} L", flush=True)
 if ACELERACAO != 1:
@@ -377,6 +474,9 @@ if ACELERACAO != 1:
           f"{PERIODO_LUZ / ACELERACAO:.0f} s, medida a cada {INTERVALO / ACELERACAO:.2f} s)", flush=True)
 try:
     while True:
+        if pedido:                                      # troca de modo pedida pelo seletor ou pelo demo.sh
+            aplicar_pedido()
+            continue
         atualizar_temp_real()
         fora = luz_de_fora()
         passo_fisico(fora)
@@ -389,7 +489,8 @@ try:
                   "a": round(min(max(caixa + random.uniform(-1.5, 1.5), 0.0), CAIXA_LITROS), 1), "q": round(vazao, 1)}
         medida.update(estados())
         publicar(cliente, medida)
-        time.sleep(INTERVALO / ACELERACAO)
+        acordar.wait(INTERVALO / ACELERACAO)            # acorda antes se o modo mudar
+        acordar.clear()
 except KeyboardInterrupt:
     print("Encerrando a ESP32 simulada da estufa.", flush=True)
 finally:

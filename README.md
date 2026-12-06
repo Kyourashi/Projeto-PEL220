@@ -9,7 +9,7 @@ Plataforma FIWARE da disciplina (Orion, IoT Agent JSON, Mosquitto, Cygnus, MySQL
 ```
 fiware/          a plataforma: docker-compose.yml da Base + docker-compose.override.yml (serviços da estufa)
 modelo-dados/    modelo de dados NGSI-v2 da estufa (marco da Aula 7) + teste no Orion
-estufa/          o projeto rodando (alface): ESP32 simulada, gravador do clima, configuração do tenant, painel no Grafana (marco da Aula 8) e estufa em 3D
+estufa/          o projeto rodando (alface): ESP32 simulada, gravador do clima, configuração do tenant, painel no Grafana (marco da Aula 8), estufa em 3D e o gêmeo digital (marco da Aula 9)
 docs/aula06/     roteiro da Aula 6, material complementar e coleção Postman
 docs/aula07/     roteiro da Aula 7 (Orion avançado, Cygnus, Grafana), material complementar e coleção Postman
 ferramentas/     scripts auxiliares (refazer_aula7.py, custo_cygnus.sql, latencia_comando.py, concorrencia.py, gerar_colecao.py)
@@ -22,7 +22,7 @@ ferramentas/     scripts auxiliares (refazer_aula7.py, custo_cygnus.sql, latenci
 Da raiz do repositório, um comando sobe (ou atualiza) tudo na ordem certa:
 
 ```bash
-git pull && bash estufa/subir.sh       # painel em http://localhost:3002 · estufa em 3D em http://localhost:3003
+git pull && bash estufa/subir.sh       # painel em http://localhost:3002 · estufa em 3D em http://localhost:3003 · gêmeo em http://localhost:3004/estado
 ```
 
 O passo a passo e o que cada etapa faz estão em [`estufa/README.md`](estufa/README.md).
@@ -88,6 +88,7 @@ A questão de pesquisa da Aula 8 (o custo do esquema do Cygnus) está em [`estuf
 | MySQL | 3306 |
 | Grafana | 3000 (pronto: 3001 · painel da estufa: 3002) |
 | Estufa em 3D | 3003 |
+| Gêmeo digital | 3004 |
 | Controlador | 5001 (pronto: 5002) |
 | Clima externo | 3010 |
 

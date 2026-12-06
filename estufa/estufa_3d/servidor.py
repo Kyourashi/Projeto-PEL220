@@ -6,24 +6,31 @@
 
    GET /             a cena 3D (web/index.html, Three.js)
    GET /svg          a versão leve, isométrica em SVG (web/svg.html), sem WebGL
-   GET /api/estado   o "agora" das três entidades do tenant estufa, em keyValues:
+   GET /api/estado   o "agora" das entidades do tenant estufa, em keyValues:
                      {"no": Device, "estufa": AgriGreenhouse, "clima": WeatherObserved,
-                      "agora": hora do servidor}
+                      "gemeo": DigitalTwin, "agora": hora do servidor,
+                      "simulacao": o modo da ESP32 simulada, "modo": o nome dele,
+                      "inicio": desde quando vale (a narração do modo tudo recomeça se mudar)}
+   POST /api/modo    o seletor de modo das páginas: {"modo": "normal" | "demo" | "caixa" | "tudo",
+                     "fator": 1 a 20 (opcional)}. Pede o modo à ESP32 SIMULADA (porta de controle
+                     interna, 8081) e recomeça o gêmeo do zero. A placa real não tem esse controle.
 
  O navegador nunca fala com o Orion: este servidor faz a ponte, com os
  cabeçalhos do tenant. Assim não é preciso abrir CORS no Orion nem expor a
  porta 1026. O Grafana mostra o passado (MySQL); esta página mostra o
- presente (Orion), como um gêmeo digital.
+ presente (Orion) e o que o gêmeo digital (estufa/gemeo) prevê e decide.
 
  Variáveis de ambiente (padrão entre parênteses):
    ORION (http://orion:1026)  FIWARE_SERVICE (estufa)  FIWARE_SERVICEPATH (/)
-   PORTA (3003)
+   PORTA (3003)  ESP32_CONTROLE (http://esp32-estufa:8081)  GEMEO (http://gemeo:3004)
 ============================================================================
 """
 
 import json
 import os
 import pathlib
+import threading
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -33,11 +40,25 @@ ORION = os.getenv("ORION", "http://orion:1026")
 TENANT = {"fiware-service": os.getenv("FIWARE_SERVICE", "estufa"),
           "fiware-servicepath": os.getenv("FIWARE_SERVICEPATH", "/")}
 PORTA = int(os.getenv("PORTA", "3003"))
+ESP32_CONTROLE = os.getenv("ESP32_CONTROLE", "http://esp32-estufa:8081")   # só a ESP32 simulada tem
+GEMEO = os.getenv("GEMEO", "http://gemeo:3004")
+# O seletor de modo: o que cada modo pede à ESP32 simulada (aceleração, estado de partida e atraso).
+# Com 6 min por medida, a boia põe 18 L por passo: a caixa precisa começar em 40 L para a proteção
+# (bomba bloqueada abaixo de 100 L) aparecer antes de a boia passar dos 100 L.
+MODOS = {
+    "normal": {"aceleracao": 1},
+    "demo": {"aceleracao": 8, "solo": 31},                              # a aspersão liga logo
+    "caixa": {"aceleracao": 8, "solo": 31, "caixa": 40},                # bomba bloqueada, a boia libera
+    "tudo": {"aceleracao": 4, "solo": 31, "caixa": 40, "hora": 2, "atraso": 20},   # um dia narrado
+}
+_simulacao = {"valor": None, "quando": 0.0}
+_trava = threading.Lock()
 WEB = pathlib.Path(__file__).resolve().parent / "web"
 ENTIDADES = {
     "no": "urn:ngsi-ld:Device:ESP32-001",
     "estufa": "urn:ngsi-ld:AgriGreenhouse:001",
     "clima": "urn:ngsi-ld:WeatherObserved:FEI",
+    "gemeo": "urn:ngsi-ld:DigitalTwin:Estufa-001",          # o gêmeo digital (estufa/gemeo)
 }
 
 
@@ -53,6 +74,26 @@ def ler(eid):
         raise
 
 
+def chamar(url, corpo=None, tempo=3):
+    """GET (ou POST com JSON) a um serviço da rede interna; devolve o JSON ou levanta OSError."""
+    dados = None if corpo is None else json.dumps(corpo).encode()
+    pedido = urllib.request.Request(url, data=dados, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(pedido, timeout=tempo) as resposta:
+        return json.load(resposta)
+
+
+def simulacao(fresca=False):
+    """O modo atual da ESP32 simulada (no máximo 2 s de idade); None se ela não tem o controle."""
+    with _trava:
+        if fresca or time.monotonic() - _simulacao["quando"] > 2:
+            try:
+                _simulacao["valor"] = chamar(f"{ESP32_CONTROLE}/simulacao", tempo=1.5)
+            except (OSError, ValueError):
+                _simulacao["valor"] = None
+            _simulacao["quando"] = time.monotonic()
+        return _simulacao["valor"]
+
+
 class Pagina(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(WEB), **kwargs)
@@ -62,13 +103,42 @@ class Pagina(SimpleHTTPRequestHandler):
             try:
                 corpo = {nome: ler(eid) for nome, eid in ENTIDADES.items()}
                 corpo["agora"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                sim = simulacao()
+                corpo["simulacao"] = sim
+                corpo["modo"], corpo["inicio"] = (sim or {}).get("modo", "normal"), (sim or {}).get("desde")
                 self._json(200, corpo)
             except (OSError, ValueError) as erro:             # Orion fora do ar ou resposta estranha
                 self._json(502, {"erro": f"Orion indisponível: {erro}"})
             return
+        if self.path.split("?")[0] == "/api/modo":
+            return self._json(200, {"modos": MODOS, "simulacao": simulacao(fresca=True)})
         if self.path.split("?")[0] in ("/svg", "/svg/"):
             self.path = "/svg.html"
         super().do_GET()
+
+    def do_POST(self):
+        if self.path.split("?")[0] != "/api/modo":
+            return self._json(404, {"erro": "use /api/modo"})
+        try:
+            corpo = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+            nome = str(corpo.get("modo", ""))
+            pedido = dict(MODOS[nome])
+            if corpo.get("fator") not in (None, "") and nome != "normal":
+                pedido["aceleracao"] = min(max(float(corpo["fator"]), 1), 20)
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return self._json(400, {"erro": f"modo desconhecido; use um de {list(MODOS)}"})
+        try:
+            esp32 = chamar(f"{ESP32_CONTROLE}/simulacao", {"modo": nome, **pedido})
+        except (OSError, ValueError) as erro:
+            return self._json(502, {"erro": f"a ESP32 simulada não respondeu ({erro}); rode bash estufa/subir.sh "
+                                            "para atualizar a pilha"})
+        try:                                              # o gêmeo recomeça junto: filtros, relógio e contadores
+            gemeo = chamar(f"{GEMEO}/reiniciar", {"hora": pedido.get("hora", 6)})   # já sabendo a hora da partida
+        except (OSError, ValueError) as erro:
+            gemeo = {"ok": False, "erro": str(erro)}
+        print(f"[estufa-3d] modo {nome}: {pedido} · gêmeo reiniciado: {gemeo.get('ok')}", flush=True)
+        simulacao(fresca=True)
+        self._json(200, {"modo": nome, "esp32": esp32, "gemeo": gemeo})
 
     def _json(self, status, corpo):
         bruto = json.dumps(corpo, ensure_ascii=False).encode()
@@ -87,5 +157,6 @@ class Pagina(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print(f"[estufa-3d] página em :{PORTA} · Orion {ORION} (tenant {TENANT['fiware-service']})", flush=True)
+    print(f"[estufa-3d] página em :{PORTA} · Orion {ORION} (tenant {TENANT['fiware-service']}) · "
+          f"controle da simulação em {ESP32_CONTROLE}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORTA), Pagina).serve_forever()

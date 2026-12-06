@@ -30,17 +30,18 @@ O painel do Grafana mostra o **passado** (MySQL). A página `http://localhost:30
 - **Sensores no lugar:** DHT22, sensor de solo, um BH1750 dentro e outro no teto, ultrassom na tampa da caixa d'água e medidor de vazão no cano da bomba, cada um com um ponto colorido pelas faixas da alface (as mesmas cores do painel).
 - **Limites lidos do Orion:** as cores usam os limites da `AgriGreenhouse` (`fanOnTemperature`, `irrigationOnSoilMoisture`…). Se o grupo mudar um limite no Orion, a cena muda junto. A regra da ESP32 usa os do `docker-compose.override.yml`: o `configurar.py` (passo 1b) avisa se os dois ficarem diferentes.
 - **Atuadores:**
-  - o ventilador gira quando `fanState = ON`;
+  - os dois ventiladores, um no alto de cada oitão, giram quando `fanState = ON` (os dois no mesmo relé). Eles trabalham em par: o da frente, sobre a porta, puxa o ar de fora, e o do fundo joga o ar quente para fora. Ficam logo abaixo da cumeeira porque o ar quente sobe, e a porta fica fechada, então o ar atravessa a estufa de ponta a ponta. Linhas de corrente mostram esse caminho, como numa simulação de fluxo de ar: o ar entra pelo ventilador da frente, desce e se abre sobre os três canteiros, ondulando de leve, e se junta para sair pelo do fundo. Pulsos claros correm pelas linhas no sentido do ar;
+  - uma névoa azulada bem leve mostra a umidade do ar: fica mais densa quanto maior a `relativeHumidity` do DHT22 (quase nada com 45 %, cheia com 90 %). A umidade sobe dos canteiros (a transpiração da alface) e da névoa dos bicos; com os ventiladores ligados, o ar úmido é levado para o fundo e sai pelo ventilador;
   - os 12 aspersores no alto jogam água nos canteiros quando `pumpState = ON`; a cor da terra segue o `soilMoisture`; o rótulo da bomba mostra a vazão medida, avisa se a bomba está ligada com menos de 12,5 L/min e mostra **Bloqueada** com a caixa abaixo do mínimo;
   - as lâmpadas LED acendem quando `lampState = ON` e iluminam os canteiros;
   - a névoa sai dos 10 bicos no alto e evapora quando `mistState = ON`.
 - **Caixa d'água:** a água sobe e desce com o `tankWaterVolume`, e a cor segue a reserva: vermelho abaixo do mínimo da bomba (`irrigationMinTankVolume` = 100 L), laranja abaixo de 40 %.
-- **Para ver a proteção da bomba:** `bash estufa/demo.sh caixa` começa com 90 L na caixa (e o tempo 4x mais rápido). A bomba aparece **Bloqueada**, e um `pumpOn` responde `ERRO - caixa abaixo do mínimo, bomba bloqueada`; a boia repõe e a libera em 150 L. Para voltar ao normal: `bash estufa/demo.sh normal`.
+- **Para ver a proteção da bomba:** o botão **Caixa baixa** (ou `bash estufa/demo.sh caixa`) começa com 40 L na caixa e o tempo 8x mais rápido. A bomba aparece **Bloqueada**, e um `pumpOn` responde `ERRO - caixa abaixo do mínimo, bomba bloqueada`; a boia repõe e a libera em 150 L. O botão **Normal** volta ao tempo normal.
 - **Dia e noite:** a luz da cena segue o BH1750 do teto (`outdoorIlluminance`), que só vê o sol.
 - **Cartões:** os mesmos da versão SVG, em duas colunas fixas nas laterais, cada um com uma linha até o objeto; a linha acompanha a câmera quando ela gira.
 - **Lá fora:** a estação do lado de fora mostra a `WeatherObserved` gravada pelo `gravador-clima`.
 
-**Como funciona:** o serviço `estufa-3d` (`estufa_3d/servidor.py`, só biblioteca padrão) serve a página e responde `GET /api/estado` com as três entidades do tenant `estufa` em `keyValues`. O navegador nunca fala com o Orion, então não é preciso abrir CORS nem expor a porta 1026. O three.js fica no repositório (`estufa_3d/web/vendor/`), sem depender de CDN.
+**Como funciona:** o serviço `estufa-3d` (`estufa_3d/servidor.py`, só biblioteca padrão) serve a página e responde `GET /api/estado` com as entidades do tenant `estufa` em `keyValues` (e o modo da simulação). Também responde `POST /api/modo`, usado pelo seletor de modo. O navegador nunca fala com o Orion, então não é preciso abrir CORS nem expor a porta 1026. O three.js fica no repositório (`estufa_3d/web/vendor/`), sem depender de CDN.
 
 **No Codespace:** aba **Portas** → **Adicionar Porta** → `3003`, se ela não estiver na lista. O `subir.sh` mostra o link no fim.
 
@@ -48,18 +49,139 @@ O painel do Grafana mostra o **passado** (MySQL). A página `http://localhost:30
 
 `http://localhost:3003/svg` mostra a mesma estufa em vista isométrica, desenhada em SVG, sem Three.js nem WebGL (≈ 27 KB contra ≈ 811 KB da 3D). Mesma cena das duas formas: dados, cores, limites, cartões, a caixa d'água na torre de madeira de 2,2 m (transparente para ver o nível) e o ângulo de cima. O 3D acrescenta só o que o SVG não tem: céu, sombras, gotas e névoa animadas e a câmera que gira. O link "Versão leve (SVG)" na página 3D leva até ela, e "Ver em 3D" volta. Arquivo: `estufa_3d/web/svg.html`.
 
-### Modo demonstração: tudo acontecendo em poucos minutos
+### Modo da simulação: tudo acontecendo em poucos minutos
 
-No tempo normal, um dia simulado dura 10 min e a aspersão liga a cada ~24 min (a cada ~2,4 dias simulados, como numa estufa de verdade): para mostrar tudo numa apresentação, acelere a simulação.
+No tempo normal, um dia simulado dura 20 min e a aspersão liga a cada ~48 min (a cada ~2,4 dias simulados, como numa estufa de verdade). Para mostrar tudo numa apresentação, troque o modo no quadro **Modo da simulação**, no canto de baixo, à esquerda, das páginas 3D e SVG, ou pelo terminal:
+
+| Botão | No terminal | O que faz |
+|---|---|---|
+| **Normal** | `bash estufa/demo.sh normal` | tempo normal: um dia em 20 min, uma medida a cada 5 s |
+| **Demonstração** | `bash estufa/demo.sh` (ou `bash estufa/demo.sh 4`, de 1 a 20) | 8x: um dia em 150 s; o solo começa em 31 %, então a aspersão liga logo |
+| **Caixa baixa** | `bash estufa/demo.sh caixa` | 8x com a caixa em 40 L: a bomba fica **Bloqueada** (não roda a seco) até a boia chegar a 150 L |
+| **Tudo narrado** | `bash estufa/demo.sh tudo` (ou `tudo 3`, mais devagar) | um dia inteiro (4x, ~6 min) contado numa faixa no alto da página, para apresentar ou gravar (abaixo) |
+
+**Como a troca funciona.** Nenhum contêiner é recriado. O botão faz `POST /api/modo` no servidor da página (`estufa-3d`), e o `demo.sh` faz o mesmo pedido. O servidor então:
+1. pede o modo à ESP32 **simulada** por uma porta de controle interna (`POST /simulacao` na 8081, só na rede do Docker);
+2. recomeça o gêmeo do zero (`POST /reiniciar`): filtros e contadores zerados, e o relógio do dia já na hora da partida do modo (o sol continua a acertá-lo).
+
+A ESP32 recomeça do estado de partida do modo, com tudo desligado e a aceleração, o solo, a caixa e a hora do modo. O histórico no MySQL fica. A placa real não tem essa porta: com ela, o quadro some.
+
+A caixa começa em 40 L, e não em 90 L, porque com 6 min por medida a boia põe 18 L por passo. Começando em 90 L, a caixa já passaria dos 100 L antes da primeira regra, e a proteção não apareceria. Com a bomba bloqueada, um `pumpOn` responde `ERRO - caixa abaixo do mínimo, bomba bloqueada`.
+
+**Tudo narrado (para apresentar ou gravar um vídeo).** Mostra um dia inteiro, coisa por coisa, com uma faixa no alto das páginas 3D e SVG que conta cada acontecimento na ordem e o motivo:
+
+- **o que aconteceu e por quê:** a medida contra o limite da `AgriGreenhouse` (ex.: "O ar chegou a 24,1 °C, acima de 24 °C: a regra local da ESP32 liga o ventilador") ou a previsão que levou o gêmeo a agir (ex.: "O gêmeo prevê o solo em 30 % em até 1 h: irriga antes de secar");
+- **quem agiu**, num selo colorido: *ESP32 · regra local*, *ESP32 · proteção*, *Gêmeo digital · comando pelo Orion*, *Gêmeo digital · previsão* ou *anomalia*;
+- **a hora simulada** de cada acontecimento e os dois anteriores, em letra menor.
+
+O roteiro sai da própria física, sem nada forçado:
+1. a faixa apresenta a estufa enquanto a ESP32 fica muda por 20 s;
+2. a ESP32 liga às 2 h da manhã simuladas, com a caixa em 40 L (bomba bloqueada até a boia chegar a 150 L) e o solo em 31 %;
+3. o gêmeo, recomeçado do zero, mostra a primeira previsão conferida depois de 1 h simulada;
+4. ao longo do dia vêm o nascer do sol, as lâmpadas, a aspersão (antecipada pelo gêmeo), o ventilador, a névoa e o anoitecer;
+5. no nascer do sol seguinte (~6 min) aparece o resumo do dia: acionamentos, comandos do gêmeo confirmados, anomalias e o erro da previsão.
+
+A partir da segunda vez, o mesmo acontecimento aparece em versão curta. O narrador e o seletor são dois arquivos usados pelas duas páginas (`estufa_3d/web/narrador.js` e `modos.js`). Com `?tudo` no endereço, o narrador liga em qualquer modo.
+
+**Velocidade e física.** É a mesma simulação: cada medida continua valendo 6 min simulados e a física não muda; só o relógio de verdade anda mais depressa (a ESP32 publica a cada 5/N s e o dia dura 1200/N s).
+- **Na cena:** a 8x, a irrigação (24 min simulados, 4 medidas) dura ~2,5 s na tela. Por isso as páginas 3D e SVG leem o Orion a cada 0,5 s com o tempo acelerado (2 s no normal), para a narração não perder medidas, e mostram **MODO DEMONSTRAÇÃO: tempo acelerado** quando as medidas chegam com menos de 4 s entre si. Mesmo sem ver o jato, a irrigação aparece no solo (sobe para ~48 %) e na caixa (cai para ~140 L).
+- **No Grafana:** o eixo é o relógio de verdade, então cabem N vezes mais ciclos na tela. O **DLI** não muda (é a média da luz); energia, água e tempo ligado continuam certos em tempo simulado (cada amostra vale 6 min).
+- **No gêmeo:** ele conta medidas, não segundos.
+
+O `bash estufa/subir.sh` também volta ao tempo normal.
+
+## O gêmeo digital (marco da Aula 9)
+
+O serviço `gemeo` (`estufa/gemeo/gemeo.py`, só biblioteca padrão) transforma o sistema de **sombra digital** em **gêmeo digital**. Até aqui, o dado ia sozinho do físico ao digital (ESP32 → Orion → painel), mas nada do digital voltava ao físico. Agora o gêmeo recebe cada medida, sincroniza um modelo próprio da estufa, prevê, detecta anomalias e **manda comandos à ESP32 pelo Orion**.
+
+**Da definição à implementação.** A ISO/IEC 30173:2023 define o gêmeo como a "representação digital de uma entidade-alvo com conexões de dados que permitem a convergência entre os estados físico e digital a uma taxa de sincronização apropriada":
+
+| Parte da definição | Na estufa |
+|---|---|
+| entidade-alvo | a estufa (`AgriGreenhouse:001`), medida pela ESP32 (`Device:ESP32-001`) |
+| representação digital | o modelo térmico e hídrico **do gêmeo**, publicado no Orion como `urn:ngsi-ld:DigitalTwin:Estufa-001` (`controlledAsset` → a estufa, `refDevice` → a ESP32) |
+| conexão físico → digital | a subscrição *Gemeo digital: medidas da ESP32*: o Orion faz `POST http://gemeo:3004/notify` a cada medida, sem throttling |
+| convergência | dois filtros de Kalman de 2 estados corrigem o modelo a cada medida: [temperatura, viés de calor] e [umidade do solo, fator de evapotranspiração] |
+| conexão digital → físico | comandos pelo Orion (`PATCH …/attrs` com `fanOn`, `pumpOn`, `mistOn`): o IoT Agent os publica por MQTT, e a ESP32 os executa e responde em `cmdexe` |
+| taxa de sincronização apropriada | uma medida a cada 6 min simulados. Com as constantes de tempo da estufa do curso (τ = 39 min fechada e 15 min ventilada), o tempo de subida (≈ 2,2 τ) tem 5,5 a 14 amostras: dentro da regra de 4 a 10 por subida (Aula 2) no caso mais rápido, que é o que importa para o controle |
+
+**Modelo, sombra ou gêmeo (Kritzinger et al., 2018).** O critério é a automação do fluxo nos dois sentidos. Com `GEMEO_COMANDA=1` (o padrão), o digital age sobre o físico: é o exemplo C da Aula 1 ("um modelo térmico sincronizado com sensores prevê a temperatura da próxima hora e liga o ventilador sozinho"). Com `GEMEO_COMANDA=0 docker compose up -d gemeo`, o gêmeo só observa e prevê, e o sistema volta a ser uma sombra: é o jeito de comparar os dois.
+
+**As cinco dimensões (Tao et al., 2019).** A ementa da Aula 9 cita o modelo 5D; o cofre ainda não tem a nota dessa aula, então o mapeamento abaixo segue o artigo:
+
+| Dimensão | Na estufa |
+|---|---|
+| entidade física | a estufa, a ESP32 com sensores e relés (simulada; a placa real entra no lugar) |
+| entidade virtual | o modelo do gêmeo: balanço de energia, balanço de água do solo e da caixa, autômato dos relés |
+| serviços | previsão de 1 h e 24 h, cenários "e se", anomalias, comandos antecipados, painel e cena 3D |
+| dados | o estado no Orion (medidas, limites da estufa, saída do gêmeo) e o histórico no MySQL |
+| conexões | MQTT e IoT Agent (ESP32 ↔ Orion), subscrições (Orion → gêmeo e Cygnus) e o `PATCH` de comandos (gêmeo → ESP32) |
+
+**O que vem das outras aulas**
+
+| Aula | O que pede | Como o gêmeo atende |
+|---|---|---|
+| 2 · modelo da estufa | `C·dT/dt = K·(T_fora − T) + S(t)`, C = 1 MJ/K, τ ≈ 39 min fechada e 15 min ventilada, amplitude de fora de 6 °C | a ESP32 simulada e o gêmeo usam esse modelo: o equilíbrio é `T_fora + S/K`, e ventilar multiplica `K` por 39/15 (o calor que sobra cai na mesma razão) |
+| 2 · autômato híbrido | cada modo (relé ligado/desligado) tem sua dinâmica e seus **invariantes** | o gêmeo usa a dinâmica do modo de cada relé e acusa invariantes violados: bomba ligada com a caixa abaixo do mínimo, temperatura acima de 30 °C (`INVARIANTE_TMAX`) |
+| 2 · borda × névoa | a regra que protege fica na borda, com autonomia | a histerese continua na ESP32; o gêmeo só antecipa dentro da faixa (tabela abaixo) |
+| 3 · exatidão × precisão | o DHT22 tem ±0,5 °C; filtrar melhora a precisão, não corrige a veracidade; a incerteza do sensor deve aparecer no modelo de dados e no estimador | o R do Kalman é a **precisão** do DHT22 (dispersão de 0,15 °C), não a exatidão: o erro sistemático de até ±0,5 °C não some filtrando, e o viés de calor o absorve junto com o que falta no modelo. O gêmeo publica a incerteza do estimador: `temperatureUncertainty`, `temperatureForecast1hUncertainty`, `soilMoistureUncertainty` (1 desvio-padrão, também como metadado `uncertainty` no próprio atributo) |
+| 5 · entrega "pelo menos uma vez" | o receptor tem de ser idempotente: descarta pelo instante ou pela sequência | notificação com `TimeInstant` igual ou mais antigo é descartada (`droppedNotifications`); um buraco entre medidas vira só predição (`lostMeasurements`); parada longa (> 60 s) recomeça os filtros |
+| 6 · as três confirmações | o 204 do Orion só diz que encaminhou; `cmdexe` só diz que a placa respondeu; o estado é o que vale | o gêmeo conta um comando como **confirmado** só quando o estado do relé informado pela ESP32 muda (`commandsConfirmed`); se não mudar em 2 medidas, conta `commandsUnconfirmed` e acusa a anomalia |
+| 8 · idade do dado | o painel mostra há quanto tempo chegou o último dado de cada fonte | o Stat *Idade do dado* ganhou o gêmeo: gêmeo parado = decisões velhas |
+
+**Onde roda cada função (Aula 2).**
+
+| Nível | Função | Por quê |
+|---|---|---|
+| borda (ESP32) | a histerese: fora da faixa, ela manda no relé | autonomia e prazo: protege mesmo sem a rede e sem o gêmeo |
+| névoa (gêmeo) | estimação, previsão de 1 h e 24 h, anomalias e a decisão **antecipada, dentro da faixa**, onde a borda não mexe | precisa do modelo e do histórico; se cair, a borda continua |
+
+**O que o gêmeo faz a cada medida**
+1. **Confere a entrega:** descarta a notificação repetida e prevê sem corrigir nas medidas que faltaram.
+2. **Sincroniza:** prediz o passo com o modelo (equilíbrio térmico com fora, ganho do sol, ventilador, névoa; balanço de água do solo) e corrige com a medida (Kalman). O viés de calor absorve o que o modelo não vê, e o fator de ET ajusta a secagem. O relógio do dia é estimado pela luz do teto, no nascer e no pôr do sol.
+3. **Prevê:** roda o modelo 1 h e 24 h à frente, **em laço fechado com a regra da borda**, e publica a previsão da próxima hora (temperatura com a incerteza, solo e VPD), as horas até a próxima irrigação, os litros que ela vai levar e a caixa no fim dela.
+4. **Valida:** compara a previsão feita há 1 h com a medida de agora (`forecastError1h`) e publica o erro médio (`forecastMae1h`) e a própria previsão feita para agora (`temperatureForecastedForNow`, `soilMoistureForecastedForNow`). O painel desenha essa previsão ao lado da medida sem deslocar o eixo, então a comparação vale no tempo normal e no modo demonstração.
+5. **Detecta anomalias:** temperatura fora do modelo (inovação acima de 3σ por 3 medidas), vazão baixa com a bomba ligada, aspersão sem efeito no solo, caixa mudando sem explicação (vazamento ou boia), ventilador sem efeito, invariantes do autômato violados e comando sem confirmação.
+6. **Decide e atua** (no máximo um comando por atuador a cada 3 medidas):
+   - **ventilador:** se prevê 24 °C nos próximos 12 min, liga antes do calor;
+   - **aspersão:** se prevê o solo em 30 % na próxima hora, e a caixa tem água, irriga antes de secar;
+   - **névoa:** se prevê o VPD em 1,25 kPa nos próximos 12 min, liga antes do ar secar.
+
+   A borda continua desligando cada um no limite de baixo (22 °C, 45 %, 0,95 kPa).
+7. **Responde cenários "e se":** roda o modelo sincronizado à frente com outros limites e compara com os atuais:
 
 ```bash
-bash estufa/demo.sh            # 6x: um dia em 100 s; o solo começa em 31 %, então a aspersão liga logo
-bash estufa/demo.sh 4          # 4x (de 1 a 20)
-bash estufa/demo.sh caixa      # 6x com a caixa em 90 L: bomba bloqueada e liberada pela boia
-bash estufa/demo.sh normal     # volta ao tempo normal
+curl -s "localhost:3004/e-se?fanOnTemperature=26&dias=2"          # e se o ventilador ligasse a 26 °C?
+curl -s "localhost:3004/e-se?irrigationOnSoilMoisture=25&dias=3"   # e se a aspersão esperasse o solo chegar a 25 %?
+curl -s localhost:3004/estado                                       # o estado do gêmeo agora
 ```
 
-É a mesma simulação: cada medida continua valendo 12 min simulados e a física não muda; só o relógio de verdade anda mais depressa (a ESP32 publica a cada 5/N s e o dia dura 600/N s, variável `ACELERACAO`). Só a ESP32 é recriada, com o solo começando em 31 % (`SOLO_INICIAL`). A 6x, a irrigação (24 min simulados) dura menos de 2 s na tela; por isso as páginas 3D e SVG leem o Orion a cada 1 s no modo demonstração (2 s no normal) e mostram **MODO DEMONSTRAÇÃO: tempo acelerado** quando as medidas chegam com menos de 4 s entre si. Mesmo sem ver o jato, a irrigação aparece no solo (sobe para ~48 %) e na caixa (cai para ~140 L). No painel do Grafana o eixo é o relógio de verdade, então cabem N vezes mais ciclos na tela. O **DLI** não muda (é a média da luz); energia, água e tempo ligado continuam certos em tempo simulado (cada amostra vale 12 min). O `bash estufa/subir.sh` também volta ao tempo normal.
+O cenário devolve, para os limites atuais e os do cenário: temperatura mínima e máxima, horas acima de 24 °C, solo mínimo, caixa mínima, irrigações, água e energia.
+
+**Onde ver:** o painel do Grafana ganhou a linha **4 · O gêmeo digital** (medida × estimada × prevista 1 h antes, para a temperatura e o solo; erro médio; próxima irrigação; decisões; anomalia), com o histórico gravado pela subscrição *Gemeo digital para o Cygnus*. As páginas 3D e SVG mostram o quadro **Gêmeo digital** no canto de baixo, à direita, com a previsão ± incerteza e os comandos confirmados.
+
+**Resultado no teste** (ESP32 simulada + gêmeo, sem Docker, mesma semente, 4 dias com o primeiro descartado):
+
+| | média de fora 17,3 °C: sombra | 17,3 °C: gêmeo comanda | média de fora 20 °C: sombra | 20 °C: gêmeo comanda |
+|---|---|---|---|---|
+| horas acima de 24 °C (3 dias) | 13,1 h | 12,8 h | 26,4 h | 25,7 h |
+| temperatura máxima | 26,4 °C | 26,1 °C | 28,2 °C | 27,6 °C |
+| energia do ventilador | 15,3 kWh | 15,6 kWh | 20,7 kWh | 20,8 kWh |
+| erro médio da previsão de 1 h | 0,11 °C | 0,11 °C | 0,15 °C | 0,13 °C |
+
+Com as constantes do curso, o ventilador só tira ~60 % do calor que sobra (a razão 15/39): ao meio-dia a estufa ventilada fica ~5 °C acima de fora e passa de 24 °C em dia quente, com ou sem gêmeo. Antecipar ajuda pouco porque o limite é físico, e o cenário "e se" mostra isso antes de mexer em qualquer limite. O que o gêmeo acrescenta de verdade é a previsão (erro de ~0,1 °C em 1 h), as anomalias e a irrigação planejada.
+
+| Teste de robustez (3 dias; as falhas com o gêmeo só observando) | O que aconteceu |
+|---|---|
+| bomba entupida (vazão 6 L/min) | acusou "vazão baixa com a bomba ligada" |
+| ventilador quebrado (relé liga, nada muda) | acusou "temperatura fora do previsto pelo modelo" e, no calor, o invariante "ar acima de 30 °C" |
+| vazamento na caixa | acusou "a caixa muda diferente do previsto" |
+| sem falha | nenhuma anomalia |
+| cada notificação duplicada (Aula 5) | 719 descartadas; resultado idêntico ao normal |
+| 10 % das notificações perdidas (Aula 5) | 18 medidas perdidas tratadas como predição; erro de 1 h foi de 0,09 para 0,28 °C |
+| ESP32 ignorando os comandos (Aula 6) | 9 comandos sem confirmação e a anomalia "comando fanOn sem confirmação"; os demais foram "confirmados" porque a própria regra da borda ligou o relé logo depois |
+
+**Limitações do gêmeo:** o modelo tem a mesma estrutura da física simulada (com parâmetros nominais), então o teste é favorável; com a placa real, o viés e o fator de ET passam a carregar o erro de modelo de verdade. O viés de calor também se adapta a uma falha lenta e pode escondê-la depois de algumas medidas. A confirmação olha o estado do relé, que a borda também muda: ela prova que o relé está como o gêmeo pediu, não que foi o comando que o mudou. A decisão é por regras sobre a previsão, não um controle preditivo otimizado (MPC, Aula 10). A umidade do ar segue a mesma regra empírica da simulação.
 
 ## Como subir (Codespace ou máquina com Docker)
 
@@ -92,11 +214,11 @@ docker compose restart grafana-estufa         # carrega o painel do arquivo
 - **No Codespace:** aba **Portas** → porta **3002** → ícone do globo. O painel abre direto, sem login. Para editar, entre com `admin`/`admin`. Se a 3002 não estiver na lista (o link dá *HTTP ERROR 404*), clique em **Encaminhar uma Porta**, digite `3002` e aperte Enter.
 - **O Codespace para sozinho após 30 min sem uso**, e a pilha para junto. Para a apresentação, aumente o tempo em GitHub → *Settings* → *Codespaces* → *Default idle timeout* (até 240 min). A mudança vale na próxima vez que o Codespace iniciar.
 - **Depois que o Codespace para, rode de novo `bash estufa/subir.sh`.** O desligamento é brusco. Sem correção, o Orion não voltaria (`container fiware-orion exited (1)`, com `PID-file ... found` no log), porque sobra um arquivo de PID de antes. O `docker-compose.override.yml` põe o `/tmp` do Orion em memória, e o arquivo some a cada partida.
-- **Para apresentar, suba a pilha uns 30 min antes:** o painel mostra os últimos 30 min, e o DLI só se estabiliza depois do primeiro "dia" simulado completo (10 min). Antes disso, ele projeta o que já passou e pode aparecer laranja.
-- **Espere alguns minutos:** as curvas começam vazias e o histórico cresce uma medida a cada 5 s. A simulação tem **um relógio só**, acelerado 144x:
-  - um dia de 24 h dura 10 min (5 de sol e 5 de noite), e cada medida vale **12 min simulados**; calor, solo, água da caixa, boia e névoa andam todos nesse relógio;
-  - a temperatura de fora é a **real** (do `clima-externo`) como média do dia, mais o ciclo do dia simulado (± 5 °C); a estufa troca calor com ela, então dentro fica sempre um pouco acima de fora e o ventilador não esfria abaixo de fora;
-  - o solo segue um balanço de água em litros: cada irrigação leva ~430 L da caixa (ela cai para ~140 L e a boia enche de novo), sobe o solo de 30 para ~48 % e acontece a cada ~2,4 dias simulados (~24 min);
+- **Para apresentar, suba a pilha uns 30 min antes:** o painel mostra os últimos 30 min, e o DLI só se estabiliza depois do primeiro "dia" simulado completo (20 min). Antes disso, ele projeta o que já passou e pode aparecer laranja.
+- **Espere alguns minutos:** as curvas começam vazias e o histórico cresce uma medida a cada 5 s. A simulação tem **um relógio só**, acelerado 72x:
+  - um dia de 24 h dura 20 min (10 de sol e 10 de noite), e cada medida vale **6 min simulados**; calor, solo, água da caixa, boia e névoa andam todos nesse relógio. Os 6 min vêm da Aula 2: com τ = 15 min (estufa ventilada), a subida leva ~33 min e cabem 5,5 amostras nela, dentro da regra de 4 a 10;
+  - a temperatura de fora é a **real** (do `clima-externo`) como média do dia, mais o ciclo do dia simulado (± 6 °C, como na estufa do curso); a estufa segue o balanço de energia da Aula 2 (`C·dT/dt = K·(T_fora − T) + S`, τ = 39 min fechada e 15 min ventilada) e troca calor com ela, então dentro fica sempre um pouco acima de fora e o ventilador não esfria abaixo de fora;
+  - o solo segue um balanço de água em litros: cada irrigação leva ~430 L da caixa (ela cai para ~140 L e a boia enche de novo), sobe o solo de 30 para ~48 % e acontece a cada ~2,4 dias simulados (~48 min);
   - o ventilador liga perto do meio-dia e fica desligado à noite.
 - **O clima entra a cada 15 min.** Sem internet, o `clima-externo` responde valores simulados, com `source = simulado`.
 - **Para conferir as subscrições:** `curl -s -H 'fiware-service: estufa' -H 'fiware-servicepath: /' localhost:1026/v2/subscriptions`. O esperado é `status: active`, `timesSent` subindo e `lastSuccessCode: 200`.
@@ -305,7 +427,7 @@ $$
 
 A aproximação vale porque as amostras são igualmente espaçadas: cada uma "representa" o mesmo Δt.
 
-> **Δt na simulação:** com a placa real, cada amostra vale Δt = 5 s. Na ESP32 simulada, um dia dura 10 min (compressão 144), então cada amostra vale **Δt = 720 s simulados** (12 min): é o valor que o painel usa (`DT_SIM` em `grafana/gerar_painel.py`). Os exemplos abaixo usam a placa real (5 s); para a simulação, troque 5 por 720.
+> **Δt na simulação:** com a placa real, cada amostra vale Δt = 5 s. Na ESP32 simulada, um dia dura 20 min (compressão 72), então cada amostra vale **Δt = 360 s simulados** (6 min): é o valor que o painel usa (`DT_SIM` em `grafana/gerar_painel.py`). Os exemplos abaixo usam a placa real (5 s); para a simulação, troque 5 por 360.
 
 **Energia.** Como cada amostra `ON` vale Δt de relé ligado:
 
@@ -413,7 +535,7 @@ $$
 
 Exemplo: P_L = 100 × 50 / 2,5 = **2.000 W**. Pelo fator da luz do sol, 100 µmol/m²/s equivalem a 100 ÷ 0,0185 ≈ **5.400 lx**, o E_L da simulação.
 
-Na simulação, esses números são o consumo do tempo **simulado** do período (cada amostra vale 12 min; 30 min de painel são ~3 dias simulados), coerente com a água que sai da caixa e com o solo. Com a placa real, cada amostra vale 5 s e eles passam a ser o consumo de verdade.
+Na simulação, esses números são o consumo do tempo **simulado** do período (cada amostra vale 6 min; 30 min de painel são ~1,5 dia simulado), coerente com a água que sai da caixa e com o solo. Com a placa real, cada amostra vale 5 s e eles passam a ser o consumo de verdade.
 
 **VPD.** Calculado na ESP32, com a temperatura e a umidade já arredondadas:
 
@@ -442,7 +564,7 @@ $$
 
 Exemplo: Ē_v = 10.000 lx dá DLI = 0,0185 × 10.000 × 86.400 / 10⁶ = **16,0 mol/m²/dia** (verde).
 
-A conta é a definição do DLI quando as 24 h estão no histórico. Com menos tempo de dados, é uma projeção pelo que já foi medido. Na simulação, um "dia" dura 10 min, e a média de vários dias simulados é a mesma de um dia real com o mesmo perfil de luz.
+A conta é a definição do DLI quando as 24 h estão no histórico. Com menos tempo de dados, é uma projeção pelo que já foi medido. Na simulação, um "dia" dura 20 min, e a média de vários dias simulados é a mesma de um dia real com o mesmo perfil de luz.
 
 ## As decisões da cultura e de onde vem cada número
 
@@ -591,12 +713,12 @@ Por isso, no tenant `estufa`, o `gravador-clima` faz a troca:
 
 ## Limitações e próximos passos
 
-- **Dados simulados:** os dados vêm de uma ESP32 simulada, com física simplificada e acelerada (um relógio só, 144x) para o painel mostrar vários dias e ciclos em 30 min. A placa real entra no lugar dela sem mudar a plataforma, porque usa o mesmo contrato MQTT. A simulação usa a temperatura real de fora como média do dia, mas o **sol é simulado**: o dia simulado (10 min) não coincide com o dia de verdade, então a luz do teto e o clima de fora (real) podem mostrar dia e noite diferentes ao mesmo tempo. A umidade do ar segue uma regra empírica, não um balanço de vapor.
+- **Dados simulados:** os dados vêm de uma ESP32 simulada, com física simplificada e acelerada (um relógio só, 72x) para o painel mostrar dias e ciclos em 30 min. A placa real entra no lugar dela sem mudar a plataforma, porque usa o mesmo contrato MQTT. A simulação usa a temperatura real de fora como média do dia, mas o **sol é simulado**: o dia simulado (20 min) não coincide com o dia de verdade, então a luz do teto e o clima de fora (real) podem mostrar dia e noite diferentes ao mesmo tempo. A umidade do ar segue uma regra empírica, não um balanço de vapor.
 - **Potência:** é nominal, de catálogo. Falta o sensor de energia.
 - **Luz em lux, não em PAR:** o BH1750 mede lux. O fator 0,0185 vale para a luz do sol; com LED, ele muda com o espectro, e o DLI das horas com lâmpadas vira aproximação. Um sensor quântico (PAR) resolve.
 - **BH1750 do teto ao sol pleno:** ao meio-dia de céu limpo, a luz pode passar dos 65.535 lx do sensor. A folha de dados estende a faixa até 100.000 lx com o ajuste do tempo de medida (MTreg).
 - **Calor das lâmpadas:** não entra na simulação.
 - **Curva da bomba:** a conta da pressão usa a reta entre os dois pontos do catálogo (altura máxima e vazão máxima). Com a curva do fabricante, refazer o ponto de operação e o ajuste do regulador.
 - **Limites da bomba:** 30/45 % ainda não foram conferidos para a alface.
-- **Regra de controle:** hoje é **local**, na ESP32 (histerese com os limites da AgriGreenhouse). Na Aula 9, o controlador e o gêmeo digital passam a ler esses limites do Orion.
+- **Regra de controle:** a histerese continua **local**, na ESP32, como proteção e autonomia; o gêmeo digital (`estufa/gemeo`) lê os limites do Orion e antecipa as decisões dentro da faixa. Próximo passo: trocar as regras sobre a previsão por um controle preditivo (MPC) e a ESP32 passar a receber os limites do Orion em vez do compose.
 - **Build local:** `docker compose up -d --build esp32-estufa` precisa de acesso ao PyPI (`pip install paho-mqtt`). No Codespace, funciona. O `gravador-clima` só usa a biblioteca padrão do Python.

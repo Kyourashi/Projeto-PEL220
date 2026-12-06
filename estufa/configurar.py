@@ -48,12 +48,23 @@ CLIMA = "urn:ngsi-ld:WeatherObserved:FEI"
 ATRIBUTOS_NO = ["temperature", "relativeHumidity", "vaporPressureDeficit", "soilMoisture", "illuminance",
                 "outdoorIlluminance", "tankWaterVolume", "waterFlow", "fanState", "pumpState", "lampState", "mistState"]
 ATRIBUTOS_CLIMA = ["temperature", "relativeHumidity", "windSpeed", "dateObserved", "source"]
+# o gêmeo digital (estufa/gemeo): estimado, previsto, validação, anomalia e decisão, para comparar com o medido
+ATRIBUTOS_GEMEO = ["temperatureEstimated", "heatBias", "temperatureForecast1h", "forecastError1h", "forecastMae1h",
+                   "soilMoistureEstimated", "soilMoistureForecast1h", "hoursToIrrigation", "nextIrrigationWater",
+                   "tankAfterNextIrrigation", "vpdForecast1h", "evapotranspirationFactor", "anomaly", "lastDecision",
+                   "decisionsCount", "twinMode", "temperatureMaxForecast24h",
+                   # Aula 3: a incerteza do estimador vai junto do valor (1 desvio-padrão, em °C e %)
+                   "temperatureUncertainty", "temperatureForecast1hUncertainty", "soilMoistureUncertainty",
+                   # Aulas 5 e 6: notificações repetidas/perdidas e comandos confirmados pelo estado da ESP32
+                   "commandsConfirmed", "commandsUnconfirmed", "droppedNotifications", "lostMeasurements",
+                   # a previsão feita 1 h antes para o instante da medida (validação no painel)
+                   "temperatureForecastedForNow", "soilMoistureForecastedForNow"]
 
 
-def subscricao(descricao, entidades, atributos):
+def subscricao(descricao, entidades, atributos, condicao=None):
     return {
         "description": descricao,
-        "subject": {"entities": entidades, "condition": {"attrs": atributos}},
+        "subject": {"entities": entidades, "condition": {"attrs": condicao or atributos}},
         "notification": {
             "http": {"url": "http://cygnus:5050/notify"},   # nome do serviço: quem envia é o Orion, de dentro da rede
             "attrs": atributos,
@@ -67,6 +78,8 @@ def subscricao(descricao, entidades, atributos):
 SUBSCRICOES = [
     subscricao("Historico da estufa para o Cygnus", [{"idPattern": ".*", "type": "Device"}], ATRIBUTOS_NO),
     subscricao("Clima externo para o Cygnus", [{"id": CLIMA, "type": "WeatherObserved"}], ATRIBUTOS_CLIMA),
+    subscricao("Gemeo digital para o Cygnus", [{"idPattern": ".*", "type": "DigitalTwin"}], ATRIBUTOS_GEMEO,
+               condicao=["temperatureEstimated"]),          # uma notificação por passo do gêmeo
 ]
 
 

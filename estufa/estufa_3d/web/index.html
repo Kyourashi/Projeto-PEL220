@@ -24,6 +24,17 @@
   .legenda i { margin: 0 3px 0 6px; }
   #links { top: 12px; right: 12px; font-size: 13px; padding: 9px 13px; }
   #links a { color: #8ab8ff; text-decoration: none; }
+
+  /* o gêmeo digital: previsão, decisão e anomalia (igual nas versões 3D e SVG) */
+  #gemeo { bottom: 12px; right: 12px; width: 380px; font-size: 12.5px; line-height: 1.4; }
+  #gemeo h2 { font-size: 14px; margin: 0 0 6px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
+  #gemeo p { margin: 3px 0; color: #c9d1dc; }
+  #gemeo b { color: #e6e9ee; font-weight: 600; }
+  #gemeo .selo { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 9px; background: #3a3e45; color: #c9d1dc; }
+  #gemeo .selo.ok { background: #1f4d2b; color: #9fe3a7; }
+  #gemeo .fraco { color: #8a93a0; }
+  #gemeo .alerta { color: #ffb3bd; }
+  #gemeo .alerta b { color: #f2495c; }
   #ajuda { bottom: 12px; left: 50%; transform: translateX(-50%); font-size: 12px; color: #b9c2cf; padding: 7px 12px; }
 
   /* cartões: os mesmos da versão SVG (230 × 74 px, faixa colorida em cima), em duas colunas fixas */
@@ -57,9 +68,12 @@
   <p id="status"><span class="ponto"></span>conectando ao Orion…</p>
 </div>
 
+<div id="gemeo" class="painel"><h2>Gêmeo digital</h2><p class="fraco">aguardando o serviço gemeo…</p></div>
 <div id="links" class="painel"><a href="svg">Versão leve (SVG)</a> &nbsp;·&nbsp; <a id="link-painel" href="#">Painel com o histórico →</a></div>
 <div id="ajuda" class="painel">Arraste para girar · roda do mouse para aproximar · botão direito para mover</div>
 
+<script src="narrador.js"></script>   <!-- modo tudo: a faixa que narra cada acionamento -->
+<script src="modos.js"></script>      <!-- o seletor de modo da simulação -->
 <script type="module" src="app.js"></script>
 </body>
 </html>

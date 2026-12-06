@@ -15,6 +15,7 @@ import pathlib
 DS = {"type": "mysql", "uid": "mysql-estufa"}
 TABELA = "`urn_ngsi-ld_Device_ESP32-001_Device`"     # Cygnus: <id>_<type>, ':' trocado por '_'
 TABELA_CLIMA = "`urn_ngsi-ld_WeatherObserved_FEI_WeatherObserved`"
+TABELA_GEMEO = "`urn_ngsi-ld_DigitalTwin_Estufa-001_DigitalTwin`"   # o gêmeo digital (estufa/gemeo)
 AQUI = pathlib.Path(__file__).resolve().parent
 SAIDA = AQUI / "paineis" / "painel_estufa.json"
 MODELO = AQUI.parent.parent / "modelo-dados"
@@ -37,10 +38,11 @@ CAIXA_MIN = ESTUFA["irrigationMinTankVolume"]["value"]   # L: abaixo disso, a ES
 CAIXA_RETOMA = 150                                    # L: e libera daqui para cima (CAIXA_RETOMA no compose)
 RESERVA = 0.4                                         # fração da caixa: laranja abaixo de 40 %
 DT = 5                       # s de verdade entre amostras (INTERVALO da ESP32): vale para a idade do dado
-# Relógio simulado: um dia de 24 h dura PERIODO_LUZ = 600 s na ESP32 simulada (compressão 144), então cada
-# amostra vale DT × 144 = 720 s = 12 min SIMULADOS de ligado. Energia, água e tempo ligado usam DT_SIM;
+# Relógio simulado: um dia de 24 h dura PERIODO_LUZ = 1200 s na ESP32 simulada (compressão 72), então cada
+# amostra vale DT × 72 = 360 s = 6 min SIMULADOS de ligado (Aula 2: 4 a 10 amostras por subida). Energia, água e tempo ligado usam DT_SIM;
 # com a placa real, COMPRESSAO = 1 e DT_SIM volta a ser 5 s.
-COMPRESSAO = 86400 / 600
+PERIODO_LUZ = 1200           # s de verdade por dia simulado (docker-compose.override.yml)
+COMPRESSAO = 86400 / PERIODO_LUZ
 DT_SIM = round(DT * COMPRESSAO)
 FRIO_ALFACE = 18             # °C, limite inferior da faixa da alface (18 a 23 °C)
 QUENTE_ALFACE = 23           # °C, limite superior da faixa da alface
@@ -248,6 +250,7 @@ def _idade(tabela):
 IDADE = f"""
 SELECT
   {_idade(TABELA)} AS "nó ESP32",
+  {_idade(TABELA_GEMEO)} AS "gêmeo",
   {_idade(TABELA_CLIMA)} AS "clima externo"
 """
 
@@ -383,10 +386,13 @@ painel += [
          f"Há quanto tempo chegou ao MySQL a última medida de cada fonte. Um sensor mudo deixa o último valor "
          f"parado nos medidores acima, com cara de saudável: quem acusa é a idade. Nó ESP32 (publica a cada {DT} s): "
          f"âmbar a partir de {IDADE_NO[0]} s, vermelho a partir de {IDADE_NO[1]} s. Clima externo (uma leitura a "
-         f"cada 15 min): âmbar a partir de {IDADE_CLIMA[0] // 60} min, vermelho a partir de {IDADE_CLIMA[1] // 60} min.",
+         f"cada 15 min): âmbar a partir de {IDADE_CLIMA[0] // 60} min, vermelho a partir de {IDADE_CLIMA[1] // 60} min. "
+         f"Gêmeo digital (uma saída por medida): os mesmos limites do nó; gêmeo parado = decisões velhas.",
          defaults={"unit": "s", "decimals": 0, "color": {"mode": "thresholds"}},
          overrides=[
              campo("nó ESP32", thresholds={"mode": "absolute", "steps": [
+                 cor("verde", None), cor("laranja", IDADE_NO[0]), cor("vermelho", IDADE_NO[1])]}),
+             campo("gêmeo", thresholds={"mode": "absolute", "steps": [
                  cor("verde", None), cor("laranja", IDADE_NO[0]), cor("vermelho", IDADE_NO[1])]}),
              campo("clima externo", thresholds={"mode": "absolute", "steps": [
                  cor("verde", None), cor("laranja", IDADE_CLIMA[0]), cor("vermelho", IDADE_CLIMA[1])]})],
@@ -474,10 +480,10 @@ painel += [
             cores_reles, decimais=0),
     numeros("Energia e água no período", 18, 35, 6, 8, [alvo(CONSUMO, formato="table")],
             f"Energia = potência nominal × tempo ligado (cada amostra ON vale {DT_SIM // 60} min SIMULADOS: a ESP32 "
-            f"simulada comprime um dia em 10 min, {COMPRESSAO:.0f}x): ventilador {P_VENT} W, bomba "
+            f"simulada comprime um dia em {PERIODO_LUZ // 60} min, {COMPRESSAO:.0f}x): ventilador {P_VENT} W, bomba "
             f"{P_BOMBA} W, lâmpadas {P_LAMPADAS} W, nebulização {P_NEBLINA} W (atributos estáticos da ESP32). Água da "
             f"aspersão = soma da vazão MEDIDA × {DT_SIM} s ÷ 60. Água da névoa = vazão nominal ({Q_NEBLINA} L/h) × "
-            f"tempo ligado. É o consumo do tempo SIMULADO no período (30 min de painel ≈ 3 dias simulados); com a "
+            f"tempo ligado. É o consumo do tempo SIMULADO no período (30 min de painel ≈ {1800 / PERIODO_LUZ:.1f} dias simulados); com a "
             f"placa real, cada amostra vale {DT} s e o número é o consumo de verdade.",
             [campo(nome, color=fixa(cor_rele), unit="watth", decimals=1) for _, nome, cor_rele, _ in RELES]
             + [campo("água da aspersão", color=fixa("agua"), unit="litre", decimals=0),
@@ -499,13 +505,97 @@ painel += [
                                custom__gradientMode="none", custom__thresholdsStyle={"mode": "off"})]),
 ]
 
+# --- 4 · o gêmeo digital ---------------------------------------------------------------
+# A curva "prevista 1 h antes" usa o que o gêmeo previu, 1 h simulada antes, PARA o instante de cada medida
+# (temperatureForecastedForNow): fica alinhada com a medida em qualquer velocidade, sem deslocar o eixo.
+
+
+def historico_gemeo(atributo, apelido, desloca=0, valor="CAST(attrValue AS DECIMAL(6,2))"):
+    return f"""
+SELECT
+  recvTimeTs / 1000 + {desloca} AS "time",
+  {valor} AS "{apelido}"
+FROM {TABELA_GEMEO}
+WHERE attrName = '{atributo}' AND attrValue <> 'null'
+  AND $__unixEpochFilter(recvTimeTs / 1000)
+ORDER BY recvTimeTs ASC"""
+
+
+def ultimo_gemeo(atributo, valor="CAST(attrValue AS DECIMAL(10,2))"):
+    return (f"(SELECT {valor} FROM {TABELA_GEMEO} WHERE attrName = '{atributo}' AND attrValue <> 'null' "
+            f"ORDER BY recvTimeTs DESC LIMIT 1)")
+
+
+GEMEO_AGORA = f"""
+SELECT
+  {ultimo_gemeo("forecastMae1h")} AS "erro médio da previsão de 1 h",
+  {ultimo_gemeo("hoursToIrrigation", "CAST(attrValue AS DECIMAL(6,1))")} AS "horas até a próxima irrigação",
+  {ultimo_gemeo("nextIrrigationWater", "CAST(attrValue AS DECIMAL(6,0))")} AS "água da próxima irrigação",
+  (SELECT MAX(CAST(attrValue AS UNSIGNED)) - MIN(CAST(attrValue AS UNSIGNED)) FROM {TABELA_GEMEO}
+   WHERE attrName = 'decisionsCount' AND $__unixEpochFilter(recvTimeTs / 1000)) AS "decisões no período"
+"""
+GEMEO_TEXTO = f"""
+SELECT
+  {ultimo_gemeo("lastDecision", "attrValue")} AS "última decisão",
+  {ultimo_gemeo("anomaly", "attrValue")} AS "anomalia",
+  {ultimo_gemeo("twinMode", "attrValue")} AS "modo"
+"""
+
+painel += [
+    linha("4 · O gêmeo digital acompanha, prevê e age?  —  para o grupo: o digital fechando o laço (Aula 9)", 50),
+    serie("Temperatura do ar: medida × gêmeo (estimada e prevista 1 h antes)", 0, 51, 16, 8,
+          [alvo(historico("temperature", "medida"), "A"),
+           alvo(historico_gemeo("temperatureEstimated", "estimada (Kalman)"), "B"),
+           alvo(historico_gemeo("temperatureForecastedForNow", "prevista 1 h antes"), "C")],
+          "celsius", "temperatura",
+          [cor("transparent", None), cor("verde", DESLIGA_VENT), cor("vermelho", LIGA_VENT)],
+          "Medida: o DHT22. Estimada: o estado do modelo do gêmeo depois de corrigido pela medida (filtro de "
+          "Kalman). Prevista 1 h antes: o que o gêmeo previu, UMA HORA SIMULADA antes (10 medidas), para o instante "
+          "desta medida (temperatureForecastedForNow): vale no tempo normal e no modo demonstração. Quanto mais as "
+          "três linhas se colam, melhor "
+          "o gêmeo representa a estufa; a distância entre a prevista e a medida é o erro de previsão.",
+          None, None, legenda=True,
+          sobreposicoes=[campo("estimada (Kalman)", color=fixa("#73BF69"), custom__fillOpacity=0),
+                         campo("prevista 1 h antes", color=fixa("#B877D9"), custom__fillOpacity=0,
+                               custom__lineStyle={"fill": "dash", "dash": [6, 4]})]),
+    numeros("O gêmeo agora", 16, 51, 8, 8, [alvo(GEMEO_AGORA, formato="table")],
+            "Erro médio absoluto das previsões de 1 h já conferidas (validação do modelo); horas e litros da próxima "
+            "irrigação prevista pelo gêmeo (com a regra da borda em laço fechado); quantos comandos o gêmeo mandou "
+            "à ESP32 pelo Orion no período (o digital agindo sobre o físico).",
+            [campo("erro médio da previsão de 1 h", unit="celsius", decimals=2, color=fixa("verde")),
+             campo("horas até a próxima irrigação", unit="h", decimals=1, color=fixa("bomba")),
+             campo("água da próxima irrigação", unit="litre", decimals=0, color=fixa("agua")),
+             campo("decisões no período", decimals=0, color=fixa("ventilador"))],
+            orientacao="horizontal"),
+    serie("Umidade do solo: medida × estimada pelo gêmeo", 0, 59, 16, 7,
+          [alvo(historico("soilMoisture", "medida"), "A"),
+           alvo(historico_gemeo("soilMoistureEstimated", "estimada (Kalman)"), "B"),
+           alvo(historico_gemeo("soilMoistureForecastedForNow", "prevista 1 h antes"), "C")],
+          "percent", "agua",
+          [cor("transparent", None), cor("vermelho", LIGA_BOMBA), cor("azul", DESLIGA_BOMBA)],
+          "O gêmeo faz o balanço de água em litros (aspersão que chega à terra menos evapotranspiração) e o corrige "
+          "a cada medida; o fator de evapotranspiração é estimado junto (Kalman de 2 estados).",
+          None, None, legenda=True,
+          sobreposicoes=[campo("estimada (Kalman)", color=fixa("#73BF69"), custom__fillOpacity=0),
+                         campo("prevista 1 h antes", color=fixa("#B877D9"), custom__fillOpacity=0,
+                               custom__lineStyle={"fill": "dash", "dash": [6, 4]})]),
+    base("stat", "Decisão e anomalia", 16, 59, 8, 7, [alvo(GEMEO_TEXTO, formato="table")],
+         "A última decisão do gêmeo (comando e motivo) e a última anomalia detectada: medida longe do modelo, "
+         "vazão baixa com a bomba ligada, aspersão sem efeito no solo, caixa mudando sem explicação ou ventilador "
+         "sem efeito.",
+         defaults={"color": fixa("text")},
+         opcoes={"reduceOptions": {"calcs": ["lastNotNull"], "fields": "/.*/", "values": False},
+                 "colorMode": "none", "graphMode": "none", "justifyMode": "auto", "textMode": "value_and_name",
+                 "orientation": "horizontal", "text": {"titleSize": 12, "valueSize": 13}}),
+]
+
 dashboard = {
     "uid": "pel220-estufa",
     "title": "Estufa 001 — painel do grupo",
-    "description": "PEL220 · projeto estufa agrícola inteligente (alface) · marco da Aula 8. Histórico gravado pelo "
-                   "Cygnus no MySQL (banco estufa) a partir das subscrições 'Historico da estufa para o Cygnus' e "
-                   "'Clima externo para o Cygnus'.",
-    "tags": ["pel220", "estufa", "aula08"],
+    "description": "PEL220 · projeto estufa agrícola inteligente (alface) · marcos das Aulas 8 e 9. Histórico gravado "
+                   "pelo Cygnus no MySQL (banco estufa) a partir das subscrições 'Historico da estufa para o Cygnus', "
+                   "'Clima externo para o Cygnus' e 'Gemeo digital para o Cygnus'.",
+    "tags": ["pel220", "estufa", "aula08", "aula09"],
     "editable": True,
     "graphTooltip": 1,                                 # cursor compartilhado entre os gráficos
     "schemaVersion": 39,

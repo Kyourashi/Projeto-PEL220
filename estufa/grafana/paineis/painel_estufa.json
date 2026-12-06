@@ -1,11 +1,12 @@
 {
   "uid": "pel220-estufa",
   "title": "Estufa 001 — painel do grupo",
-  "description": "PEL220 · projeto estufa agrícola inteligente (alface) · marco da Aula 8. Histórico gravado pelo Cygnus no MySQL (banco estufa) a partir das subscrições 'Historico da estufa para o Cygnus' e 'Clima externo para o Cygnus'.",
+  "description": "PEL220 · projeto estufa agrícola inteligente (alface) · marcos das Aulas 8 e 9. Histórico gravado pelo Cygnus no MySQL (banco estufa) a partir das subscrições 'Historico da estufa para o Cygnus', 'Clima externo para o Cygnus' e 'Gemeo digital para o Cygnus'.",
   "tags": [
     "pel220",
     "estufa",
-    "aula08"
+    "aula08",
+    "aula09"
   ],
   "editable": true,
   "graphTooltip": 1,
@@ -887,6 +888,34 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "gêmeo"
+            },
+            "properties": [
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#73BF69",
+                      "value": null
+                    },
+                    {
+                      "color": "#FF9830",
+                      "value": 15
+                    },
+                    {
+                      "color": "#F2495C",
+                      "value": 60
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "clima externo"
             },
             "properties": [
@@ -942,10 +971,10 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT\n  (UNIX_TIMESTAMP(NOW(3)) * 1000 - (SELECT MAX(CAST(recvTimeTs AS UNSIGNED)) FROM `urn_ngsi-ld_Device_ESP32-001_Device`)) / 1000 AS \"nó ESP32\",\n  (UNIX_TIMESTAMP(NOW(3)) * 1000 - (SELECT MAX(CAST(recvTimeTs AS UNSIGNED)) FROM `urn_ngsi-ld_WeatherObserved_FEI_WeatherObserved`)) / 1000 AS \"clima externo\""
+          "rawSql": "SELECT\n  (UNIX_TIMESTAMP(NOW(3)) * 1000 - (SELECT MAX(CAST(recvTimeTs AS UNSIGNED)) FROM `urn_ngsi-ld_Device_ESP32-001_Device`)) / 1000 AS \"nó ESP32\",\n  (UNIX_TIMESTAMP(NOW(3)) * 1000 - (SELECT MAX(CAST(recvTimeTs AS UNSIGNED)) FROM `urn_ngsi-ld_DigitalTwin_Estufa-001_DigitalTwin`)) / 1000 AS \"gêmeo\",\n  (UNIX_TIMESTAMP(NOW(3)) * 1000 - (SELECT MAX(CAST(recvTimeTs AS UNSIGNED)) FROM `urn_ngsi-ld_WeatherObserved_FEI_WeatherObserved`)) / 1000 AS \"clima externo\""
         }
       ],
-      "description": "Há quanto tempo chegou ao MySQL a última medida de cada fonte. Um sensor mudo deixa o último valor parado nos medidores acima, com cara de saudável: quem acusa é a idade. Nó ESP32 (publica a cada 5 s): âmbar a partir de 15 s, vermelho a partir de 60 s. Clima externo (uma leitura a cada 15 min): âmbar a partir de 20 min, vermelho a partir de 30 min."
+      "description": "Há quanto tempo chegou ao MySQL a última medida de cada fonte. Um sensor mudo deixa o último valor parado nos medidores acima, com cara de saudável: quem acusa é a idade. Nó ESP32 (publica a cada 5 s): âmbar a partir de 15 s, vermelho a partir de 60 s. Clima externo (uma leitura a cada 15 min): âmbar a partir de 20 min, vermelho a partir de 30 min. Gêmeo digital (uma saída por medida): os mesmos limites do nó; gêmeo parado = decisões velhas."
     },
     {
       "id": 14,
@@ -2134,10 +2163,10 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT\n  541  * 720 * SUM(attrName = 'fanState'  AND attrValue = 'ON') / 3600 AS \"ventilador\",\n  750  * 720 * SUM(attrName = 'pumpState' AND attrValue = 'ON') / 3600 AS \"bomba\",\n  2000 * 720 * SUM(attrName = 'lampState' AND attrValue = 'ON') / 3600 AS \"lâmpadas\",\n  48   * 720 * SUM(attrName = 'mistState' AND attrValue = 'ON') / 3600 AS \"nebulização\",\n  720 * SUM(CASE WHEN attrName = 'waterFlow' THEN CAST(attrValue AS DECIMAL(6,1)) ELSE 0 END) / 60 AS \"água da aspersão\",\n  60 * 720 * SUM(attrName = 'mistState' AND attrValue = 'ON') / 3600 AS \"água da névoa\"\nFROM `urn_ngsi-ld_Device_ESP32-001_Device`\nWHERE attrName IN ('fanState', 'pumpState', 'lampState', 'mistState', 'waterFlow')\n  AND $__unixEpochFilter(recvTimeTs / 1000)"
+          "rawSql": "SELECT\n  541  * 360 * SUM(attrName = 'fanState'  AND attrValue = 'ON') / 3600 AS \"ventilador\",\n  750  * 360 * SUM(attrName = 'pumpState' AND attrValue = 'ON') / 3600 AS \"bomba\",\n  2000 * 360 * SUM(attrName = 'lampState' AND attrValue = 'ON') / 3600 AS \"lâmpadas\",\n  48   * 360 * SUM(attrName = 'mistState' AND attrValue = 'ON') / 3600 AS \"nebulização\",\n  360 * SUM(CASE WHEN attrName = 'waterFlow' THEN CAST(attrValue AS DECIMAL(6,1)) ELSE 0 END) / 60 AS \"água da aspersão\",\n  60 * 360 * SUM(attrName = 'mistState' AND attrValue = 'ON') / 3600 AS \"água da névoa\"\nFROM `urn_ngsi-ld_Device_ESP32-001_Device`\nWHERE attrName IN ('fanState', 'pumpState', 'lampState', 'mistState', 'waterFlow')\n  AND $__unixEpochFilter(recvTimeTs / 1000)"
         }
       ],
-      "description": "Energia = potência nominal × tempo ligado (cada amostra ON vale 12 min SIMULADOS: a ESP32 simulada comprime um dia em 10 min, 144x): ventilador 541 W, bomba 750 W, lâmpadas 2000 W, nebulização 48 W (atributos estáticos da ESP32). Água da aspersão = soma da vazão MEDIDA × 720 s ÷ 60. Água da névoa = vazão nominal (60 L/h) × tempo ligado. É o consumo do tempo SIMULADO no período (30 min de painel ≈ 3 dias simulados); com a placa real, cada amostra vale 5 s e o número é o consumo de verdade."
+      "description": "Energia = potência nominal × tempo ligado (cada amostra ON vale 6 min SIMULADOS: a ESP32 simulada comprime um dia em 20 min, 72x): ventilador 541 W, bomba 750 W, lâmpadas 2000 W, nebulização 48 W (atributos estáticos da ESP32). Água da aspersão = soma da vazão MEDIDA × 360 s ÷ 60. Água da névoa = vazão nominal (60 L/h) × tempo ligado. É o consumo do tempo SIMULADO no período (30 min de painel ≈ 1.5 dias simulados); com a placa real, cada amostra vale 5 s e o número é o consumo de verdade."
     },
     {
       "id": 25,
@@ -2288,6 +2317,512 @@
         }
       ],
       "description": "Litros na caixa (eixo da esquerda) e vazão medida da aspersão (eixo da direita, em degraus). Linha vermelha: 100 L, o mínimo; abaixo dela, a bomba fica bloqueada até a caixa voltar a 150 L. A névoa também tira água da caixa (60 L/h), mas não passa pelo medidor. A água da aspersão no período é a área sob a vazão."
+    },
+    {
+      "id": 26,
+      "type": "row",
+      "title": "4 · O gêmeo digital acompanha, prevê e age?  —  para o grupo: o digital fechando o laço (Aula 9)",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 50,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 27,
+      "type": "timeseries",
+      "title": "Temperatura do ar: medida × gêmeo (estimada e prevista 1 h antes)",
+      "datasource": {
+        "type": "mysql",
+        "uid": "mysql-estufa"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 51,
+        "w": 16,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#FF9830"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "#73BF69",
+                "value": 22
+              },
+              {
+                "color": "#F2495C",
+                "value": 24
+              }
+            ]
+          },
+          "custom": {
+            "lineWidth": 2,
+            "lineInterpolation": "smooth",
+            "showPoints": "never",
+            "fillOpacity": 18,
+            "gradientMode": "opacity",
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "estimada (Kalman)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#73BF69"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "prevista 1 h antes"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#B877D9"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    6,
+                    4
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "mysql",
+            "uid": "mysql-estufa"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  recvTimeTs / 1000 AS \"time\",\n  CAST(attrValue AS DECIMAL(6,1)) AS \"medida\"\nFROM `urn_ngsi-ld_Device_ESP32-001_Device`\nWHERE attrName = 'temperature'\n  AND $__unixEpochFilter(recvTimeTs / 1000)\nORDER BY recvTimeTs ASC"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "mysql",
+            "uid": "mysql-estufa"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  recvTimeTs / 1000 + 0 AS \"time\",\n  CAST(attrValue AS DECIMAL(6,2)) AS \"estimada (Kalman)\"\nFROM `urn_ngsi-ld_DigitalTwin_Estufa-001_DigitalTwin`\nWHERE attrName = 'temperatureEstimated' AND attrValue <> 'null'\n  AND $__unixEpochFilter(recvTimeTs / 1000)\nORDER BY recvTimeTs ASC"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "mysql",
+            "uid": "mysql-estufa"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  recvTimeTs / 1000 + 0 AS \"time\",\n  CAST(attrValue AS DECIMAL(6,2)) AS \"prevista 1 h antes\"\nFROM `urn_ngsi-ld_DigitalTwin_Estufa-001_DigitalTwin`\nWHERE attrName = 'temperatureForecastedForNow' AND attrValue <> 'null'\n  AND $__unixEpochFilter(recvTimeTs / 1000)\nORDER BY recvTimeTs ASC"
+        }
+      ],
+      "description": "Medida: o DHT22. Estimada: o estado do modelo do gêmeo depois de corrigido pela medida (filtro de Kalman). Prevista 1 h antes: o que o gêmeo previu, UMA HORA SIMULADA antes (10 medidas), para o instante desta medida (temperatureForecastedForNow): vale no tempo normal e no modo demonstração. Quanto mais as três linhas se colam, melhor o gêmeo representa a estufa; a distância entre a prevista e a medida é o erro de previsão."
+    },
+    {
+      "id": 28,
+      "type": "stat",
+      "title": "O gêmeo agora",
+      "datasource": {
+        "type": "mysql",
+        "uid": "mysql-estufa"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 51,
+        "w": 8,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "erro médio da previsão de 1 h"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "celsius"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#73BF69"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "horas até a próxima irrigação"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "h"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "água da próxima irrigação"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "litre"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8AB8FF"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "decisões no período"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#73BF69"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value_and_name",
+        "orientation": "horizontal"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "mysql",
+            "uid": "mysql-estufa"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  (SELECT CAST(attrValue AS DECIMAL(10,2)) FROM `urn_ngsi-ld_DigitalTwin_Estufa-001_DigitalTwin` WHERE attrName = 'forecastMae1h' AND attrValue <> 'null' ORDER BY recvTimeTs DESC LIMIT 1) AS \"erro médio da previsão de 1 h\",\n  (SELECT CAST(attrValue AS DECIMAL(6,1)) FROM `urn_ngsi-ld_DigitalTwin_Estufa-001_DigitalTwin` WHERE attrName = 'hoursToIrrigation' AND attrValue <> 'null' ORDER BY recvTimeTs DESC LIMIT 1) AS \"horas até a próxima irrigação\",\n  (SELECT CAST(attrValue AS DECIMAL(6,0)) FROM `urn_ngsi-ld_DigitalTwin_Estufa-001_DigitalTwin` WHERE attrName = 'nextIrrigationWater' AND attrValue <> 'null' ORDER BY recvTimeTs DESC LIMIT 1) AS \"água da próxima irrigação\",\n  (SELECT MAX(CAST(attrValue AS UNSIGNED)) - MIN(CAST(attrValue AS UNSIGNED)) FROM `urn_ngsi-ld_DigitalTwin_Estufa-001_DigitalTwin`\n   WHERE attrName = 'decisionsCount' AND $__unixEpochFilter(recvTimeTs / 1000)) AS \"decisões no período\""
+        }
+      ],
+      "description": "Erro médio absoluto das previsões de 1 h já conferidas (validação do modelo); horas e litros da próxima irrigação prevista pelo gêmeo (com a regra da borda em laço fechado); quantos comandos o gêmeo mandou à ESP32 pelo Orion no período (o digital agindo sobre o físico)."
+    },
+    {
+      "id": 29,
+      "type": "timeseries",
+      "title": "Umidade do solo: medida × estimada pelo gêmeo",
+      "datasource": {
+        "type": "mysql",
+        "uid": "mysql-estufa"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 59,
+        "w": 16,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#8AB8FF"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "#F2495C",
+                "value": 30
+              },
+              {
+                "color": "#5794F2",
+                "value": 45
+              }
+            ]
+          },
+          "custom": {
+            "lineWidth": 2,
+            "lineInterpolation": "smooth",
+            "showPoints": "never",
+            "fillOpacity": 18,
+            "gradientMode": "opacity",
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "estimada (Kalman)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#73BF69"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "prevista 1 h antes"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#B877D9"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    6,
+                    4
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "mysql",
+            "uid": "mysql-estufa"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  recvTimeTs / 1000 AS \"time\",\n  CAST(attrValue AS DECIMAL(6,1)) AS \"medida\"\nFROM `urn_ngsi-ld_Device_ESP32-001_Device`\nWHERE attrName = 'soilMoisture'\n  AND $__unixEpochFilter(recvTimeTs / 1000)\nORDER BY recvTimeTs ASC"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "mysql",
+            "uid": "mysql-estufa"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  recvTimeTs / 1000 + 0 AS \"time\",\n  CAST(attrValue AS DECIMAL(6,2)) AS \"estimada (Kalman)\"\nFROM `urn_ngsi-ld_DigitalTwin_Estufa-001_DigitalTwin`\nWHERE attrName = 'soilMoistureEstimated' AND attrValue <> 'null'\n  AND $__unixEpochFilter(recvTimeTs / 1000)\nORDER BY recvTimeTs ASC"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "mysql",
+            "uid": "mysql-estufa"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  recvTimeTs / 1000 + 0 AS \"time\",\n  CAST(attrValue AS DECIMAL(6,2)) AS \"prevista 1 h antes\"\nFROM `urn_ngsi-ld_DigitalTwin_Estufa-001_DigitalTwin`\nWHERE attrName = 'soilMoistureForecastedForNow' AND attrValue <> 'null'\n  AND $__unixEpochFilter(recvTimeTs / 1000)\nORDER BY recvTimeTs ASC"
+        }
+      ],
+      "description": "O gêmeo faz o balanço de água em litros (aspersão que chega à terra menos evapotranspiração) e o corrige a cada medida; o fator de evapotranspiração é estimado junto (Kalman de 2 estados)."
+    },
+    {
+      "id": 30,
+      "type": "stat",
+      "title": "Decisão e anomalia",
+      "datasource": {
+        "type": "mysql",
+        "uid": "mysql-estufa"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 59,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "value_and_name",
+        "orientation": "horizontal",
+        "text": {
+          "titleSize": 12,
+          "valueSize": 13
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "mysql",
+            "uid": "mysql-estufa"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  (SELECT attrValue FROM `urn_ngsi-ld_DigitalTwin_Estufa-001_DigitalTwin` WHERE attrName = 'lastDecision' AND attrValue <> 'null' ORDER BY recvTimeTs DESC LIMIT 1) AS \"última decisão\",\n  (SELECT attrValue FROM `urn_ngsi-ld_DigitalTwin_Estufa-001_DigitalTwin` WHERE attrName = 'anomaly' AND attrValue <> 'null' ORDER BY recvTimeTs DESC LIMIT 1) AS \"anomalia\",\n  (SELECT attrValue FROM `urn_ngsi-ld_DigitalTwin_Estufa-001_DigitalTwin` WHERE attrName = 'twinMode' AND attrValue <> 'null' ORDER BY recvTimeTs DESC LIMIT 1) AS \"modo\""
+        }
+      ],
+      "description": "A última decisão do gêmeo (comando e motivo) e a última anomalia detectada: medida longe do modelo, vazão baixa com a bomba ligada, aspersão sem efeito no solo, caixa mudando sem explicação ou ventilador sem efeito."
     }
   ]
 }

@@ -9,7 +9,7 @@
   PEL220 - Estufa em vista isométrica, só SVG (sem Three.js nem WebGL): a versão leve da página 3D.
   Lê api/estado a cada 5 s (Device, AgriGreenhouse e WeatherObserved do Orion, tenant estufa) e mostra:
     - os sensores com um ponto colorido pelas faixas da alface e um cartão com o valor;
-    - o ventilador gira (fanState); as barras de LED acendem (lampState);
+    - os dois ventiladores giram e o fluxo de ar aparece (fanState); manchas azuladas mostram a umidade do ar; as barras de LED acendem (lampState);
     - os aspersores molham os canteiros (pumpState); a terra escurece com a umidade (soilMoisture);
     - a névoa sai dos bicos (mistState); a água sobe e desce na caixa (tankWaterVolume);
     - a cena escurece à noite (BH1750 do teto).
@@ -28,6 +28,17 @@
   #hud p { margin: 2px 0; font-size: 12.5px; color: #b9c2cf; line-height: 1.4; }
   #links { top: 12px; right: 12px; font-size: 13px; padding: 9px 13px; }
   #links a { color: #8ab8ff; text-decoration: none; }
+
+  /* o gêmeo digital: previsão, decisão e anomalia (igual nas versões 3D e SVG) */
+  #gemeo { bottom: 12px; right: 12px; width: 380px; font-size: 12.5px; line-height: 1.4; }
+  #gemeo h2 { font-size: 14px; margin: 0 0 6px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
+  #gemeo p { margin: 3px 0; color: #c9d1dc; }
+  #gemeo b { color: #e6e9ee; font-weight: 600; }
+  #gemeo .selo { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 9px; background: #3a3e45; color: #c9d1dc; }
+  #gemeo .selo.ok { background: #1f4d2b; color: #9fe3a7; }
+  #gemeo .fraco { color: #8a93a0; }
+  #gemeo .alerta { color: #ffb3bd; }
+  #gemeo .alerta b { color: #f2495c; }
   .ponto { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: #8e8e8e; }
   .legenda i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin: 0 3px 0 6px; }
 
@@ -44,7 +55,14 @@
   @keyframes nuvem { 0%, 100% { opacity: .18; } 50% { opacity: .6; } }
   .ligado .brilho-led { opacity: .9; }
   .ligado .luz-led { opacity: .22; }
-  @media (prefers-reduced-motion: reduce) { .marca, .ligado .jato, .ligado .nuvem { animation: none; }
+  .fluxo { opacity: 0; transition: opacity .6s; }
+  .ligado .fluxo { opacity: .75; animation: fluxo .9s linear infinite; }
+  @keyframes fluxo { to { stroke-dashoffset: -64; } }
+  #umidade { transition: opacity 2s; }
+  .ligado .mancha { animation: sai 4s linear infinite; }
+  @keyframes sai { 0% { transform: translate(0, 0); opacity: 0; } 25% { opacity: 1; }
+                   100% { transform: translate(104px, -60px); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .marca, .ligado .jato, .ligado .nuvem, .ligado .fluxo, .ligado .mancha { animation: none; }
     .ligado .jato, .ligado .nuvem { opacity: .45; } }
 </style>
 </head>
@@ -76,8 +94,11 @@
      style="background:#ff9830"></i><i style="background:#f2495c"></i>acima<i style="background:#b877d9"></i>lá fora</p>
   <p id="status"><span class="ponto"></span>conectando ao Orion…</p>
 </div>
+<div id="gemeo" class="painel"><h2>Gêmeo digital</h2><p class="fraco">aguardando o serviço gemeo…</p></div>
 <div id="links" class="painel"><a href="./">Ver em 3D</a> &nbsp;·&nbsp; <a id="link-painel" href="#">Painel com o histórico →</a></div>
 
+<script src="narrador.js"></script>   <!-- modo tudo: a faixa que narra cada acionamento -->
+<script src="modos.js"></script>      <!-- o seletor de modo da simulação -->
 <script>
 // --- faixas (as mesmas da página 3D) ----------------------------------------------------------
 const FRIO = 18, VPD_FAIXA = [0.45, 1.25, 1.5], LUX_SOL = 50000, NOITE_LUX = 500, RESERVA = 0.4, VAZAO_BAIXA = 12.5;
@@ -140,28 +161,45 @@ const C = 10, L = 5, HP = 2.4, HC = 3.4;
 const cena = $('cena');
 const FILME = { fill: 'rgba(190, 225, 255, 0.10)', stroke: 'rgba(215, 236, 255, 0.55)', 'stroke-width': 1.5 };
 const ARCO = { stroke: '#15171a', 'stroke-width': 3.5 };
-// fundo: lateral y = -2,5 e oitão x = +5 (com o ventilador)
+// dois ventiladores no alto dos oitões, logo abaixo da cumeeira (o ar quente sobe), no mesmo relé:
+// o da frente puxa o ar de fora e o do fundo o joga para fora (pás giradas pelo script)
+const VENT = { x: C / 2 - 0.02, y: 0, z: 2.76, r: 0.32, a: 0.38 };
+const pas = [], desenhos = [];
+let anguloVent = 0, girando = false;
+function ventilador(x) {
+  const noOitao = (u, v) => [x, VENT.y + u, VENT.z + v];
+  poli([noOitao(-VENT.a, -VENT.a), noOitao(VENT.a, -VENT.a), noOitao(VENT.a, VENT.a), noOitao(-VENT.a, VENT.a)],
+       { fill: '#1b1d21', stroke: '#9aa4b2', 'stroke-width': 2 }, cena);
+  const minhas = [0, 1, 2, 3].map(() => el('polygon', { fill: '#8e8e8e' }, cena));
+  poli([noOitao(-0.05, -0.05), noOitao(0.05, -0.05), noOitao(0.05, 0.05), noOitao(-0.05, 0.05)], { fill: '#e6e9ee' }, cena);
+  pas.push(...minhas);
+  desenhos.push(() => minhas.forEach((p, k) => {
+    const a = anguloVent + k * Math.PI / 2;
+    const q = (r, d) => noOitao(r * Math.cos(a + d), r * Math.sin(a + d));
+    p.setAttribute('points', pontos([q(0.06, Math.PI / 2), q(VENT.r, 0.22), q(VENT.r, -0.12), q(0.06, -Math.PI / 2)]));
+  }));
+}
+const desenharPas = () => desenhos.forEach((d) => d());
+// fluxo de ar: entra pelo ventilador da frente, desce e se abre sobre os canteiros e sai pelo do fundo
+function caminhoAr(dy, dz, x0, x1) {
+  const c = [];
+  for (let k = 0; k <= 24; k++) {
+    const x = x0 + k * (x1 - x0) / 24, w = Math.min(1, Math.max(0, (x + 5) / 10)), abre = Math.sin(Math.PI * w);
+    c.push([x, dy * abre, VENT.z - 1.1 * abre + dz * abre]);
+  }
+  return c;
+}
+const FLUXO = { stroke: '#f2f8ff', 'stroke-width': 2, 'stroke-dasharray': '22 42', 'stroke-linecap': 'round', class: 'fluxo' };
+const LINHAS_AR = [[0, 0], [-1.4, -0.35], [1.4, -0.35]];
+const gArFora = el('g', {}, cena);                 // o jato que sai pelo fundo fica atrás do oitão
+linha(caminhoAr(0, 0, C / 2, C / 2 + 1.2), FLUXO, gArFora);
+
+// fundo: lateral y = -2,5 e oitão x = +5 (com o ventilador de saída)
 poli([[-5, -2.5, 0], [5, -2.5, 0], [5, -2.5, HP], [-5, -2.5, HP]], FILME, cena);
 poli([[5, -2.5, 0], [5, 2.5, 0], [5, 2.5, HP], [5, 0, HC], [5, -2.5, HP]], FILME, cena);
 for (let x = -5; x <= 5; x += 1.25) linha([[x, -2.5, 0], [x, -2.5, HP], [x, 0, HC]], ARCO, cena);
 linha([[5, 2.5, 0], [5, 2.5, HP], [5, 0, HC], [5, -2.5, HP]], ARCO, cena);
-// ventilador no oitão do fundo (pás giradas pelo script)
-const VENT = { x: C / 2 - 0.02, y: 0, z: 1.55, r: 0.45 };
-const noOitao = (u, v) => [VENT.x, VENT.y + u, VENT.z + v];
-poli([noOitao(-0.52, -0.52), noOitao(0.52, -0.52), noOitao(0.52, 0.52), noOitao(-0.52, 0.52)],
-     { fill: '#1b1d21', stroke: '#9aa4b2', 'stroke-width': 2 }, cena);
-const pas = [0, 1, 2, 3].map(() => el('polygon', { fill: '#8e8e8e' }, cena));
-const cubo = poli([noOitao(-0.06, -0.06), noOitao(0.06, -0.06), noOitao(0.06, 0.06), noOitao(-0.06, 0.06)], { fill: '#e6e9ee' }, cena);
-let anguloVent = 0, girando = false;
-function desenharPas() {
-  pas.forEach((p, k) => {
-    const a = anguloVent + k * Math.PI / 2;
-    const q = (r, d) => noOitao(r * Math.cos(a + d), r * Math.sin(a + d));
-    p.setAttribute('points', pontos([q(0.07, Math.PI / 2), q(VENT.r, 0.22), q(VENT.r, -0.12), q(0.07, -Math.PI / 2)]));
-  });
-}
-desenharPas();
-
+ventilador(VENT.x);                                 // saída: joga o ar quente para fora
 // canteiros: 8,4 × 1,0 × 0,25 m, centrados em y = -1,6, 0 e 1,6
 const CAMAS = [-1.6, 0, 1.6], X0 = -4.0, X1 = 4.4, LARG = 1.0, ALT = 0.25;
 const terras = [];
@@ -216,13 +254,28 @@ for (const y of [-0.8, 0.8]) {
     el('circle', { cx: bx, cy: by, r: 3, fill: CSS.nevoa }, gNevoa);
   }
 }
+const gAr = el('g', {}, cena);                     // o fluxo de ar dentro da estufa (e o que entra pela frente)
+for (const [dy, dz] of LINHAS_AR) linha(caminhoAr(dy, dz, -C / 2 - 1.2, C / 2), FLUXO, gAr);
+// umidade do ar: manchas azuladas, mais fortes quanto maior a UR do DHT22; ventilando, andam para o
+// fundo (2 m a cada 4 s) e saem pelo ventilador
+const gUmid = el('g', { id: 'umidade' }, cena);
+[[-3.6, -1.1], [-1.2, 0.9], [1.3, -0.9], [3.4, 0.7], [-2.4, 1.7], [2.2, 1.8], [0.1, -1.9], [-0.2, 0.1]].forEach(([x, y], k) => {
+  const [cx, cy] = P(x, y, 1.5);
+  el('ellipse', { cx, cy, rx: 95, ry: 46, fill: '#cfe6ff', filter: 'url(#neon)', class: 'mancha',
+                  style: `animation-delay: ${-k * 0.5}s` }, gUmid);
+});
 // cano da bomba: sobe na parede da frente e distribui para as três linhas de aspersão
 const canoDentro = linha([[-4.9, -1.72, 0.12], [-4.9, -1.72, Z_ASP], [-4.9, 1.9, Z_ASP]], { stroke: '#2b3036', 'stroke-width': 5 }, cena);
 
-// frente: lateral y = +2,5 e oitão x = -5 (com a porta), filme por cima de tudo que está dentro
+// frente: lateral y = +2,5 e oitão x = -5 (com a porta fechada e o ventilador de entrada), filme por cima de tudo
 poli([[-5, 2.5, 0], [5, 2.5, 0], [5, 2.5, HP], [-5, 2.5, HP]], FILME, cena);
 poli([[-5, -2.5, 0], [-5, 2.5, 0], [-5, 2.5, HP], [-5, 0, HC], [-5, -2.5, HP]], FILME, cena);
-poli([[-5, -0.6, 0], [-5, 0.6, 0], [-5, 0.6, 2.1], [-5, -0.6, 2.1]], { fill: 'rgba(20, 22, 26, 0.55)', stroke: '#9aa4b2', 'stroke-width': 2 }, cena);
+// a porta fica fechada (policarbonato): o ar só entra pelo ventilador
+poli([[-5, -0.6, 0], [-5, 0.6, 0], [-5, 0.6, 2.1], [-5, -0.6, 2.1]], { fill: 'rgba(205, 224, 238, 0.32)', stroke: '#9aa4b2', 'stroke-width': 2.5 }, cena);
+linha([[-5, -0.6, 1.05], [-5, 0.6, 1.05]], { stroke: '#9aa4b2', 'stroke-width': 2 }, cena);
+{ const [mx, my] = P(-5.02, 0.43, 0.95); el('rect', { x: mx - 6, y: my - 2, width: 12, height: 4, rx: 2, fill: '#c9ced6' }, cena); }
+ventilador(-C / 2 - 0.02);                          // entrada: puxa o ar de fora
+desenharPas();
 const esp = caixa(-5.06, -5.0, 1.45, 1.65, 1.35, 1.65, ['#2a6b4a', '#1d4d36', '#256043'], cena);   // ESP32 na parede
 for (let x = -5; x <= 5; x += 1.25) linha([[x, 0, HC], [x, 2.5, HP], [x, 2.5, 0]], ARCO, cena);
 linha([[-5, 2.5, 0], [-5, 2.5, HP], [-5, 0, HC], [-5, -2.5, HP], [-5, -2.5, 0]], ARCO, cena);
@@ -293,7 +346,7 @@ const ESQ = -846, DIR = 616, LARGURA = 230, ALTURA = 74;
 const ANCORAS = {
   bh: SENSORES.bh, lampadas: [-2, 1.6, Z_LED], esp: [-5.03, 1.55, 1.5], caixa: SENSORES.caixa,
   bomba: [-5.46, -1.72, 0.32], nevoa: [-6.15, -0.75, 0.27],
-  teto: SENSORES.teto, vent: [VENT.x, VENT.y, VENT.z + 0.55], dht: SENSORES.dht, fora: SENSORES.fora, solo: SENSORES.solo,
+  teto: SENSORES.teto, vent: [VENT.x, VENT.y, VENT.z + VENT.a + 0.06], dht: SENSORES.dht, fora: SENSORES.fora, solo: SENSORES.solo,
 };
 const LUGAR = {
   bh: [ESQ, -340], lampadas: [ESQ, -255], caixa: [ESQ, -170], bomba: [ESQ, -85], esp: [ESQ, 0], nevoa: [ESQ, 85],
@@ -344,7 +397,35 @@ const liga = (g, sim) => g.classList.toggle('ligado', sim);
 
 let ultimaResposta = 0, ultimaMedida = null, falha = null, semNo = false, acelerado = false;
 
+// --- o gêmeo digital (estufa/gemeo): o que ele prevê, decide e estranha -------------------------
+function mostrarGemeo(g) {
+  const caixa = document.getElementById('gemeo');
+  if (!g) {
+    caixa.innerHTML = '<h2>Gêmeo digital</h2><p class="fraco">aguardando o serviço gemeo (http://localhost:3004)…</p>';
+    return;
+  }
+  const n = (x, c = 1) => x == null ? '—' :
+    Number(x).toLocaleString('pt-BR', { minimumFractionDigits: c, maximumFractionDigits: c });
+  const comanda = String(g.twinMode || '').startsWith('gemeo');
+  const anomalia = g.anomaly && g.anomaly !== 'nenhuma';
+  const irriga = g.hoursToIrrigation == null ? 'nenhuma prevista em 24 h'
+    : g.hoursToIrrigation === 0 ? 'agora' : `em ${n(g.hoursToIrrigation)} h`;
+  const agua = g.nextIrrigationWater == null ? ''
+    : ` · ${n(g.nextIrrigationWater, 0)} L (a caixa vai a ${n(g.tankAfterNextIrrigation, 0)} L)`;
+  caixa.innerHTML =
+    `<h2>Gêmeo digital <span class="selo ${comanda ? 'ok' : ''}">${comanda ? 'observa e comanda' : 'só observa: sombra'}</span></h2>` +
+    `<p><b>Daqui a 1 h:</b> ${n(g.temperatureForecast1h)} ± ${n(g.temperatureForecast1hUncertainty)} °C · solo ${n(g.soilMoistureForecast1h)} % · VPD ${n(g.vpdForecast1h, 2)} kPa</p>` +
+    `<p><b>Acerto:</b> a previsão de 1 h erra, em média, ${n(g.forecastMae1h, 2)} °C</p>` +
+    `<p><b>Próxima irrigação:</b> ${irriga}${agua}</p>` +
+    `<p><b>Última decisão:</b> ${escapar(g.lastDecision || '—')} <span class="fraco">· ${n(g.decisionsCount, 0)} no total</span></p>` +
+    `<p><b>Comandos:</b> ${n(g.commandsConfirmed, 0)} confirmados pela ESP32 · ${n(g.commandsUnconfirmed, 0)} sem confirmação <span class="fraco">· notificações repetidas ${n(g.droppedNotifications, 0)}, medidas perdidas ${n(g.lostMeasurements, 0)}</span></p>` +
+    `<p class="${anomalia ? 'alerta' : ''}"><b>Anomalia:</b> ${escapar(g.anomaly || '—')}</p>`;
+}
+
 function aplicar(estado) {
+  if (window.narrar) narrar(estado);                  // modo tudo (narrador.js)
+  if (window.modos) modos(estado);                    // seletor de modo (modos.js)
+  mostrarGemeo(estado.gemeo);
   const no = estado.no || {}, clima = estado.clima || {};
   const e = Object.assign({}, PADRAO, estado.estufa || {});
   semNo = !estado.no;
@@ -384,7 +465,10 @@ function aplicar(estado) {
 
   girando = no.fanState === 'ON';
   for (const p of pas) p.setAttribute('fill', girando ? CSS.verde : '#8e8e8e');
-  cartao('vent', girando ? 'verde' : 'cinza', `Ventilador · ${num(no.fanRatedPower, 0)} W`, girando ? 'Ligado' : 'Desligado',
+  liga(gAr, girando); liga(gArFora, girando); liga(gUmid, girando);
+  const ur = no.relativeHumidity;                   // UR 45 % quase nada, 90 % bem visível
+  gUmid.style.opacity = ur == null ? 0.1 : (0.05 + 0.4 * Math.min(1, Math.max(0, (ur - 0.45) / 0.45))).toFixed(2);
+  cartao('vent', girando ? 'verde' : 'cinza', `2 ventiladores · ${num(no.fanRatedPower, 0)} W`, girando ? 'Ligados' : 'Desligados',
          `liga ≥ ${e.fanOnTemperature} °C · desliga ≤ ${e.fanOffTemperature} °C`);
 
   const capacidade = no.tankCapacity || 500, litros = no.tankWaterVolume, minimo = e.irrigationMinTankVolume;
@@ -451,11 +535,12 @@ async function atualizar() {
   }
   mostrarStatus();
 }
-// lê a cada 2 s; no modo demonstração, a cada 1 s (uma irrigação de 24 min simulados dura ~2 s na tela)
-(async function ciclo() { await atualizar(); setTimeout(ciclo, acelerado ? 1000 : 2000); })();
+// lê a cada 2 s; com o tempo acelerado, a cada 0,5 s (a 8x, uma irrigação de 24 min simulados dura ~2,5 s
+// na tela, e a narração do modo tudo não pode perder medidas)
+(async function ciclo() { await atualizar(); setTimeout(ciclo, acelerado ? 500 : 2000); })();
 setInterval(mostrarStatus, 1000);
 
-// o ventilador só redesenha quando está ligado (fora isso, a página fica parada)
+// os ventiladores só redesenham quando estão ligados (fora isso, a página fica parada)
 let antes = performance.now();
 function quadro(agora) {
   const dt = Math.min(0.05, (agora - antes) / 1000);

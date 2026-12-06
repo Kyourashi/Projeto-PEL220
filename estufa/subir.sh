@@ -33,9 +33,10 @@ docker compose up -d --wait cygnus
 echo "== 3/5 Estufa, cadastro da ESP32 e subscrições"
 $PY ../estufa/configurar.py
 
-echo "== 4/5 ESP32, gravador do clima, painel e estufa em 3D"
+echo "== 4/5 ESP32, gravador do clima, gêmeo digital, painel e estufa em 3D"
 docker compose up -d $BUILD esp32-estufa
 docker compose up -d $BUILD gravador-clima
+docker compose up -d --build gemeo               # gêmeo digital: só biblioteca padrão
 docker compose up -d grafana-estufa
 docker compose restart grafana-estufa            # carrega o painel do arquivo
 docker compose up -d --build estufa-3d           # só biblioteca padrão: o build não precisa do PyPI
@@ -48,15 +49,19 @@ echo "Última medida da ESP32:"
 docker logs --tail 1 esp32-estufa
 echo "Última leitura do clima:"
 docker logs --tail 1 gravador-clima
+echo "Gêmeo digital:"
+docker logs --tail 2 gemeo
 echo
 if [ -n "${CODESPACE_NAME:-}" ]; then
   DOMINIO="${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-app.github.dev}"
   echo "Painel:          https://${CODESPACE_NAME}-3002.${DOMINIO}"
   echo "Estufa em 3D:    https://${CODESPACE_NAME}-3003.${DOMINIO}"
   echo "Versão leve:     https://${CODESPACE_NAME}-3003.${DOMINIO}/svg"
+  echo "Gêmeo digital:   https://${CODESPACE_NAME}-3004.${DOMINIO}/estado"
   echo "Se um link der 404: aba PORTAS → Adicionar Porta → digite a porta (3002 ou 3003) → Enter."
 else
   echo "Painel:          http://localhost:3002"
   echo "Estufa em 3D:    http://localhost:3003"
   echo "Versão leve:     http://localhost:3003/svg"
+  echo "Gêmeo digital:   http://localhost:3004/estado"
 fi
