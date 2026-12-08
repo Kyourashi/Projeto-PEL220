@@ -589,6 +589,56 @@ painel += [
                  "orientation": "horizontal", "text": {"titleSize": 12, "valueSize": 13}}),
 ]
 
+# --- Pergunta 5: relé × sensor colateral ------------------------------------------------
+# Cada acionador tem um sensor que confirma o relé: tacômetro (rpm), medidor de vazão (L/min), corrente das
+# lâmpadas (A, ACS712) e pressão da névoa (bar). A ESP32 compara a cada medida e publica OK ou FALHA.
+CONFERE = [("fanCheck", "ventilador"), ("pumpCheck", "bomba"), ("lampCheck", "lâmpadas"), ("mistCheck", "nebulização")]
+CONFERE_AGORA = "SELECT\n" + ",\n".join(
+    f"  (SELECT attrValue FROM {TABELA} WHERE attrName = {_coluna(a)}ORDER BY recvTimeTs DESC LIMIT 1) AS \"{n}\""
+    for a, n in CONFERE)
+BATE = [{"type": "value", "options": {
+    "OK": {"color": COR["verde"], "index": 0, "text": "OK"},
+    "FALHA": {"color": COR["vermelho"], "index": 1, "text": "FALHA"}}}]
+BATE_FAIXA = [{"type": "value", "options": {
+    "OK": {"color": COR["desligado_faixa"], "index": 0, "text": "OK"},
+    "FALHA": {"color": COR["vermelho"], "index": 1, "text": "FALHA"}}}]
+painel += [
+    linha("5 · Os acionadores obedeceram?  —  relé × sensor colateral, para a manutenção", 66),
+    base("stat", "Relé × sensor agora", 0, 67, 6, 7, [alvo(CONFERE_AGORA, formato="table")],
+         "A ESP32 compara, a cada medida, o relé com o sensor colateral do acionador: ventilador × tacômetro "
+         "(gira acima de 300 rpm), bomba × medidor de vazão (água acima de 0,5 L/min), lâmpadas × corrente "
+         "(ACS712, acima de 1 A), nebulização × pressão na linha (acima de 2 bar). OK: os dois batem. FALHA: relé "
+         "ligado e carga parada (motor queimado, disjuntor, fusível, cano) ou relé desligado e carga ligada "
+         "(contato colado).",
+         defaults={"color": {"mode": "thresholds"}, "mappings": BATE,
+                   "thresholds": {"mode": "absolute", "steps": [cor("desligado", None)]}},
+         opcoes={"reduceOptions": {"calcs": ["lastNotNull"], "fields": "/.*/", "values": False},
+                 "colorMode": "background", "graphMode": "none", "justifyMode": "auto",
+                 "textMode": "value_and_name", "orientation": "horizontal",
+                 "text": {"titleSize": 13, "valueSize": 20}}),
+    base("state-timeline", "Quando relé e sensor não bateram", 6, 67, 18, 7,
+         [alvo(historico(atributo, nome, "attrValue"), ref) for (atributo, nome), ref in zip(CONFERE, "ABCD")],
+         "Faixa vermelha = FALHA: o sensor colateral não confirmou o relé naquela medida. Na simulada, os botões "
+         "'Forçar falha' das páginas 3D e SVG travam uma carga (o relé obedece, o motor não gira).",
+         defaults={"color": {"mode": "thresholds"}, "mappings": BATE_FAIXA,
+                   "custom": {"fillOpacity": 85, "lineWidth": 0}},
+         opcoes={"showValue": "never", "mergeValues": True, "rowHeight": 0.7, "alignValue": "center",
+                 "legend": {"showLegend": False}, "tooltip": {"mode": "single"}}),
+    serie("Rotação do ventilador (tacômetro)", 0, 74, 8, 6, [alvo(historico("fanSpeed", "rotação", "CAST(attrValue AS DECIMAL(8,0))"))],
+          "rotrpm", "ventilador", [cor("transparent", None), cor("verde", 300)],
+          "Tacômetro Hall no eixo do exaustor. Com o relé ligado, ~1 450 rpm; abaixo de 300 rpm (linha), parado.",
+          0, None),
+    serie("Corrente das lâmpadas (ACS712)", 8, 74, 8, 6, [alvo(historico("lampCurrent", "corrente", "CAST(attrValue AS DECIMAL(6,2))"))],
+          "amp", "lampadas", [cor("transparent", None), cor("lampadas", 1)],
+          "Corrente na fase do circuito LED: 2 000 W em 220 V dão ~9 A. Acima de 1 A (linha), acesas.",
+          0, None),
+    serie("Pressão na linha da névoa", 16, 74, 8, 6, [alvo(historico("mistPressure", "pressão", "CAST(attrValue AS DECIMAL(6,2))"))],
+          "pressurebar", "nevoa", [cor("transparent", None), cor("nevoa", 2)],
+          "Transdutor de pressão depois da bomba da nebulização: ~4 bar nos bicos. Acima de 2 bar (linha), "
+          "pressurizada. A bomba da aspersão é conferida pela vazão (painel da Pergunta 2).",
+          0, None),
+]
+
 dashboard = {
     "uid": "pel220-estufa",
     "title": "Estufa 001 — painel do grupo",

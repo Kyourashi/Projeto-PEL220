@@ -25,7 +25,8 @@ done
 echo "== 1/5 Parando a ESP32 e o gravador do clima (voltam depois do cadastro)"
 docker compose stop esp32-estufa gravador-clima
 
-echo "== 2/5 Orion, IoT Agent e Cygnus"
+echo "== 2/5 Mosquitto, Orion, IoT Agent e Cygnus"
+docker compose up -d mosquitto                   # broker com senha e ACL (estufa/mosquitto)
 docker compose up -d --wait orion
 docker compose up -d --wait iot-agent
 docker compose up -d --wait cygnus

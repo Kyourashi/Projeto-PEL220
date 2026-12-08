@@ -108,7 +108,7 @@ O serviço `gemeo` (`estufa/gemeo/gemeo.py`, só biblioteca padrão) transforma 
 
 **Modelo, sombra ou gêmeo (Kritzinger et al., 2018).** O critério é a automação do fluxo nos dois sentidos. Com `GEMEO_COMANDA=1` (o padrão), o digital age sobre o físico: é o exemplo C da Aula 1 ("um modelo térmico sincronizado com sensores prevê a temperatura da próxima hora e liga o ventilador sozinho"). Com `GEMEO_COMANDA=0 docker compose up -d gemeo`, o gêmeo só observa e prevê, e o sistema volta a ser uma sombra: é o jeito de comparar os dois.
 
-**As cinco dimensões (Tao et al., 2019).** A ementa da Aula 9 cita o modelo 5D; o cofre ainda não tem a nota dessa aula, então o mapeamento abaixo segue o artigo:
+**As cinco dimensões (Tao et al., 2019).** O mapeamento abaixo segue o artigo de Tao et al. A classificação, a validação contra a persistência e a maturidade estão em [`docs/gemeo-digital.md`](../docs/gemeo-digital.md):
 
 | Dimensão | Na estufa |
 |---|---|
@@ -718,6 +718,30 @@ Por isso, no tenant `estufa`, o `gravador-clima` faz a troca:
 **É um ou outro.** No tenant `estufa`, o clima não tem registro. Testamos os dois juntos no Orion 4.1.0: o Orion mistura as fontes. O atributo gravado sai do Orion, e o que faltar vem do provedor na hora, cada um com uma idade. O `configurar.py` recusa seguir se encontrar um registro do clima no tenant.
 
 **Ressalva:** a Open-Meteo dá uma **estimativa de modelo** para a região, e não uma medida na estufa. Numa fase 2, um DHT22 do lado de fora (origem **medida**) resolve isso.
+
+## Segurança do broker e experimentos (Aula 9)
+
+O Mosquitto da estufa pede **usuário e senha** e aplica uma **ACL por usuário** (`estufa/mosquitto/`):
+
+| Usuário | Senha de laboratório | Pode |
+|---|---|---|
+| `estufa001` (a ESP32) | `esp32-estufa-2026` (`MQTT_SENHA_ESP32`) | publicar só as próprias medidas e respostas; ler só os próprios comandos |
+| `iotagent` | `iota-estufa-2026` (`MQTT_SENHA_IOTA`) | tudo |
+| `monitor` | `monitor-estufa-2026` | só ler as medidas (MQTTX, testes) |
+| `teste` | `teste-estufa-2026` | só a chave `estufateste` (`modelo-dados/testar_modelo.py`) |
+| anônimo | — | só o tenant da Base (`/json/ccm130/#`) e as subscrições da Aula 7 (`pel220/#`) |
+
+Para olhar as medidas no MQTTX, conecte em `localhost:1883` como `monitor` e assine `/json/estufa/+/attrs`. As senhas são de laboratório: fora da aula, troque-as (veja [`docs/modelo-ameacas.md`](../docs/modelo-ameacas.md), risco R3).
+
+| Comando | O que faz | Resultado em |
+|---|---|---|
+| `bash estufa/seguranca/testar.sh` | faz o papel do atacante: medida falsa, comando falso, escuta, senha errada… | na tela (9 de 9) |
+| `bash estufa/experimentos/latencia.sh 1000 50 normal` | E1 e E2: latência da medida e do comando, contra a consulta periódica de 2 s | `estufa/experimentos/resultados/` |
+| `py estufa/experimentos/persistencia.py` | erro da previsão de 1 h do gêmeo contra a persistência, no histórico do MySQL | na tela |
+| `py estufa/experimentos/falhas.py` | E5: trava as quatro cargas e confere o `FALHA` dos colaterais | `resultados/falhas.json` |
+| `bash estufa/experimentos/autonomia.sh` | E6: derruba o broker e conta as ações da regra local sem a rede | `resultados/autonomia.txt` |
+
+A arquitetura, as decisões, o gêmeo, os experimentos e o modelo de ameaças estão em [`docs/`](../docs/arquitetura.md).
 
 ## Limitações e próximos passos
 

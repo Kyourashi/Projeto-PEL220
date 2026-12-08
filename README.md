@@ -73,6 +73,7 @@ O mesmo diagrama, **ao vivo**, com os dados reais passando pelas setas: `http://
 fiware/          a plataforma: docker-compose.yml da Base + docker-compose.override.yml (serviços da estufa)
 modelo-dados/    modelo de dados NGSI-v2 da estufa (marco da Aula 7) + teste no Orion
 estufa/          o projeto rodando (alface): ESP32 simulada, gravador do clima, configuração do tenant, painel no Grafana (marco da Aula 8), estufa em 3D e o gêmeo digital (marco da Aula 9)
+docs/            o projeto para o artigo (Aula 9): arquitetura.md, decisoes/, dispositivos.md, gemeo-digital.md, experimentos.md, modelo-ameacas.md
 docs/aula06/     roteiro da Aula 6, material complementar e coleção Postman
 docs/aula07/     roteiro da Aula 7 (Orion avançado, Cygnus, Grafana), material complementar e coleção Postman
 ferramentas/     scripts auxiliares (refazer_aula7.py, custo_cygnus.sql, latencia_comando.py, concorrencia.py, gerar_colecao.py)
@@ -96,6 +97,20 @@ git pull && bash estufa/subir.sh       # painel em http://localhost:3002 · estu
 O `subir.bat` chama o `estufa/subir.ps1`, que faz o mesmo que o `subir.sh`. Se o PC não tiver Python, o `configurar.py` roda num contêiner `python:3.12-alpine`, que fala com a Base por `host.docker.internal`. No fim, a estufa em 3D abre no navegador. Na primeira vez, o Docker baixa as imagens, o que leva alguns minutos.
 
 O passo a passo e o que cada etapa faz estão em [`estufa/README.md`](estufa/README.md).
+
+**O broker da estufa pede senha.** A ESP32 entra como `estufa001` e o IoT Agent como `iotagent`; o anônimo só fala no tenant da Base (`ccm130`) e nos tópicos `pel220/#` da Aula 7. Usuários, senhas de laboratório e o teste das defesas (`bash estufa/seguranca/testar.sh`) estão em [`estufa/README.md`](estufa/README.md#segurança-do-broker-e-experimentos-aula-9).
+
+### A documentação do projeto (Aula 9)
+
+| Documento | Seção do artigo |
+|---|---|
+| [`docs/arquitetura.md`](docs/arquitetura.md) e [`docs/decisoes/`](docs/decisoes/) | III · Arquitetura: requisitos, figura, decisões |
+| [`docs/dispositivos.md`](docs/dispositivos.md) | IV · Implementação: o nó, sensores, colaterais, contrato MQTT |
+| [`docs/gemeo-digital.md`](docs/gemeo-digital.md) | V · Gêmeo digital: classificação, sincronização, validação, maturidade |
+| [`docs/experimentos.md`](docs/experimentos.md) | VI · Avaliação: perguntas, métricas, linha de base |
+| [`docs/modelo-ameacas.md`](docs/modelo-ameacas.md) | VII · Segurança: ameaças, defesas e testes |
+
+Para escrever o artigo e os slides: [`docs/guia-do-artigo.md`](docs/guia-do-artigo.md) (a pergunta, os números, as figuras, o roteiro de cada seção, dos slides e do vídeo).
 
 ## A Base do professor, etapa por etapa (GitHub Codespaces ou máquina local com Docker)
 

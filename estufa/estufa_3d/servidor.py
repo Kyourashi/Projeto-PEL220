@@ -15,6 +15,11 @@
    POST /api/modo    o seletor de modo das páginas: {"modo": "normal" | "demo" | "caixa" | "tudo",
                      "fator": 1 a 20 (opcional)}. Pede o modo à ESP32 SIMULADA (porta de controle
                      interna, 8081) e recomeça o gêmeo do zero. A placa real não tem esse controle.
+   GET  /api/saude   para o diagrama: cada serviço responde? (HTTP ou TCP, em ms) e as subscrições do
+                     Orion (status, notificações enviadas, a última, falhas)
+   GET  /api/falha   as cargas travadas de propósito na ESP32 simulada: {"falhas": [...]}
+   POST /api/falha   {"acionador": "fan" | "pump" | "lamp" | "mist" | "todos", "ativa": true | false}:
+                     trava a carga (o relé liga, o sensor colateral não confirma) ou conserta
 
  O navegador nunca fala com o Orion: este servidor faz a ponte, com os
  cabeçalhos do tenant. Assim não é preciso abrir CORS no Orion nem expor a
@@ -30,6 +35,7 @@
 import json
 import os
 import pathlib
+import socket
 import threading
 import time
 import urllib.error
@@ -83,6 +89,65 @@ def chamar(url, corpo=None, tempo=3):
         return json.load(resposta)
 
 
+# A saúde de cada serviço, para o diagrama ao vivo: HTTP onde há uma rota de saúde, TCP onde só há a porta
+# (MQTT, MySQL, MongoDB), e as subscrições do Orion (quantas notificações, a última, as falhas).
+SONDAS = {
+    "orion": ("http", f"{ORION}/version"),
+    "mongo": ("tcp", ("mongo-db", 27017)),
+    "iota": ("http", os.getenv("IOTA", "http://iot-agent-json:4041") + "/iot/about"),
+    "mqtt": ("tcp", ("mosquitto", 1883)),
+    "cygnus": ("http", os.getenv("CYGNUS", "http://cygnus:5080") + "/v1/version"),
+    "mysql": ("tcp", ("mysql-db", 3306)),
+    "grafana": ("http", os.getenv("GRAFANA", "http://grafana-estufa:3000") + "/api/health"),
+    "gemeo": ("http", f"{GEMEO}/saude"),
+    "meteo": ("http", os.getenv("CLIMA", "http://clima-externo:3010") + "/health"),
+    "esp32": ("http", f"{ESP32_CONTROLE}/simulacao"),
+}
+_saude = {"valor": None, "quando": 0.0}
+_trava_saude = threading.Lock()
+
+
+def sondar(tipo, alvo):
+    inicio = time.monotonic()
+    try:
+        if tipo == "tcp":
+            socket.create_connection(alvo, timeout=1.5).close()
+        else:
+            with urllib.request.urlopen(alvo, timeout=1.5) as resposta:
+                resposta.read(2048)
+        return {"ok": True, "ms": round((time.monotonic() - inicio) * 1000)}
+    except (OSError, ValueError) as erro:
+        return {"ok": False, "erro": str(erro)[:120]}
+
+
+def saude():
+    with _trava_saude:
+        if _saude["valor"] is not None and time.monotonic() - _saude["quando"] < 3:
+            return _saude["valor"]
+        resultado = {}
+        fios = [threading.Thread(target=lambda n=n, s=s: resultado.__setitem__(n, sondar(*s))) for n, s in SONDAS.items()]
+        for f in fios:
+            f.start()
+        for f in fios:
+            f.join()
+        subs = []
+        try:
+            pedido = urllib.request.Request(f"{ORION}/v2/subscriptions?limit=100", headers=TENANT)
+            with urllib.request.urlopen(pedido, timeout=2) as resposta:
+                for s in json.load(resposta):
+                    n = s.get("notification", {})
+                    subs.append({"descricao": s.get("description"), "status": s.get("status"),
+                                 "url": n.get("http", {}).get("url"), "enviadas": n.get("timesSent", 0),
+                                 "ultima": n.get("lastNotification"), "sucesso": n.get("lastSuccess"),
+                                 "falha": n.get("lastFailure"), "falhas": n.get("failsCounter", 0)})
+        except (OSError, ValueError):
+            pass
+        _saude["valor"] = {"servicos": resultado, "subscricoes": subs,
+                           "agora": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        _saude["quando"] = time.monotonic()
+        return _saude["valor"]
+
+
 def simulacao(fresca=False):
     """O modo atual da ESP32 simulada (no máximo 2 s de idade); None se ela não tem o controle."""
     with _trava:
@@ -113,6 +178,13 @@ class Pagina(SimpleHTTPRequestHandler):
             return
         if self.path.split("?")[0] == "/api/modo":
             return self._json(200, {"modos": MODOS, "simulacao": simulacao(fresca=True)})
+        if self.path.split("?")[0] == "/api/saude":
+            return self._json(200, saude())
+        if self.path.split("?")[0] == "/api/falha":
+            try:
+                return self._json(200, chamar(f"{ESP32_CONTROLE}/falha", tempo=1.5))
+            except (OSError, ValueError) as erro:
+                return self._json(502, {"erro": f"a ESP32 simulada não respondeu ({erro})"})
         if self.path.split("?")[0] in ("/svg", "/svg/"):
             self.path = "/svg.html"
         if self.path.split("?")[0] in ("/diagrama", "/diagrama/"):
@@ -120,8 +192,20 @@ class Pagina(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def do_POST(self):
+        if self.path.split("?")[0] == "/api/falha":
+            try:
+                corpo = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                pedido = {"acionador": str(corpo.get("acionador", "")), "ativa": bool(corpo.get("ativa", True))}
+            except (ValueError, TypeError, AttributeError):
+                return self._json(400, {"erro": "JSON inválido"})
+            try:
+                return self._json(200, chamar(f"{ESP32_CONTROLE}/falha", pedido))
+            except urllib.error.HTTPError as erro:
+                return self._json(erro.code, {"erro": erro.read().decode("utf-8", "replace")})
+            except (OSError, ValueError) as erro:
+                return self._json(502, {"erro": f"a ESP32 simulada não respondeu ({erro}); rode bash estufa/subir.sh"})
         if self.path.split("?")[0] != "/api/modo":
-            return self._json(404, {"erro": "use /api/modo"})
+            return self._json(404, {"erro": "use /api/modo ou /api/falha"})
         try:
             corpo = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             nome = str(corpo.get("modo", ""))

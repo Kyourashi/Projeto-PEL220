@@ -53,8 +53,8 @@
   @keyframes jato { 0%, 100% { opacity: .15; } 50% { opacity: .55; } }
   .ligado .nuvem { animation: nuvem 2.6s ease-in-out infinite; }
   @keyframes nuvem { 0%, 100% { opacity: .18; } 50% { opacity: .6; } }
-  .ligado .brilho-led { opacity: .9; }
-  .ligado .luz-led { opacity: .22; }
+  .ligado .brilho-led { opacity: 1; }
+  .ligado .luz-led { opacity: .5; }
   .fluxo { opacity: 0; transition: opacity .6s; }
   .ligado .fluxo { opacity: .75; animation: fluxo .9s linear infinite; }
   @keyframes fluxo { to { stroke-dashoffset: -64; } }
@@ -422,6 +422,17 @@ function mostrarGemeo(g) {
     `<p class="${anomalia ? 'alerta' : ''}"><b>Anomalia:</b> ${escapar(g.anomaly || '—')}</p>`;
 }
 
+// Sensor colateral de cada acionador (o mesmo do 3D): o relé manda, o sensor confirma. Com FALHA, a carga
+// está no estado contrário ao do relé, e a cena mostra o que o sensor diz.
+function conferencia(no, estado, check, leitura, sensor) {
+  const rele = no[estado] === 'ON', falha = no[check] === 'FALHA';
+  return {
+    rele, falha, real: falha ? !rele : rele, leitura,
+    valor: `FALHA · relé ${rele ? 'ON' : 'OFF'}, ${leitura}`,
+    motivo: rele ? `relé ligado e o ${sensor} não confirma` : `relé desligado e o ${sensor} acusa carga: contato colado?`,
+    ok: no[check] === 'OK' ? `${sensor} confirma: ${leitura}` : `${sensor}: ${leitura}`,
+  };
+}
 function aplicar(estado) {
   if (window.narrar) narrar(estado);                  // modo tudo (narrador.js)
   if (window.modos) modos(estado);                    // seletor de modo (modos.js)
@@ -440,7 +451,11 @@ function aplicar(estado) {
   const molhado = solo == null ? 0.5 : Math.min(1, Math.max(0, (solo - 25) / 25));
   for (const r of terras) r.setAttribute('fill', mistura('#8a6a4c', '#3a2a1c', molhado));
 
-  const lampadas = no.lampState === 'ON';
+  const cLamp = conferencia(no, 'lampState', 'lampCheck', `${num(no.lampCurrent, 1)} A`, 'ACS712');
+  const cNevoa = conferencia(no, 'mistState', 'mistCheck', `${num(no.mistPressure, 1)} bar`, 'pressostato');
+  const cVent = conferencia(no, 'fanState', 'fanCheck', `${num(no.fanSpeed, 0)} rpm`, 'tacômetro');
+  const cBomba = conferencia(no, 'pumpState', 'pumpCheck', `${num(no.waterFlow)} L/min`, 'medidor de vazão');
+  const lampadas = cLamp.real;
   const ceuLux = luxFora != null ? luxFora : (lux == null ? null : lux / 0.68);
   const dia = ceuLux != null && ceuLux > NOITE_LUX;
   const cb = lampadas ? 'ouro' : dia ? 'amarelo' : 'cinza';
@@ -455,31 +470,35 @@ function aplicar(estado) {
 
   liga(gLed, lampadas); liga(gBrilhoLed, lampadas);
   for (const b of barrasLed) b.setAttribute('stroke', lampadas ? '#fff3b0' : '#3a3e45');
-  cartao('lampadas', lampadas ? 'ouro' : 'cinza', `Lâmpadas LED · ${num(no.lampRatedPower, 0)} W`, lampadas ? 'Ligadas' : 'Desligadas',
-         `ligam < ${num(e.lampOnOutdoorIlluminance / 1000, 0)} klx no teto · desligam > ${num(e.lampOffOutdoorIlluminance / 1000, 0)} klx`);
+  cartao('lampadas', cLamp.falha ? 'vermelho' : lampadas ? 'ouro' : 'cinza', `Lâmpadas LED · ${num(no.lampRatedPower, 0)} W`,
+         cLamp.falha ? cLamp.valor : `${cLamp.rele ? 'Ligadas' : 'Desligadas'} · ${cLamp.leitura}`,
+         cLamp.falha ? cLamp.motivo : `${cLamp.ok} · ligam < ${num(e.lampOnOutdoorIlluminance / 1000, 0)} klx no teto`);
 
-  const nevoa = no.mistState === 'ON';
+  const nevoa = cNevoa.real;
   liga(gNevoa, nevoa);
-  cartao('nevoa', nevoa ? 'nevoa' : 'cinza', `Nebulização · ${num(no.mistRatedPower, 0)} W · ${num(no.mistFlowRate, 0)} L/h`,
-         nevoa ? 'Ligada' : 'Desligada', `liga VPD ≥ ${num(e.mistOnVaporPressureDeficit, 2)} · desliga ≤ ${num(e.mistOffVaporPressureDeficit, 2)} kPa`);
+  cartao('nevoa', cNevoa.falha ? 'vermelho' : nevoa ? 'nevoa' : 'cinza', `Nebulização · ${num(no.mistRatedPower, 0)} W · ${num(no.mistFlowRate, 0)} L/h`,
+         cNevoa.falha ? cNevoa.valor : `${cNevoa.rele ? 'Ligada' : 'Desligada'} · ${cNevoa.leitura}`,
+         cNevoa.falha ? cNevoa.motivo : `${cNevoa.ok} · liga VPD ≥ ${num(e.mistOnVaporPressureDeficit, 2)} kPa`);
 
-  girando = no.fanState === 'ON';
-  for (const p of pas) p.setAttribute('fill', girando ? CSS.verde : '#8e8e8e');
+  girando = cVent.real;
+  for (const p of pas) p.setAttribute('fill', cVent.falha ? CSS.vermelho : girando ? CSS.verde : '#8e8e8e');
   liga(gAr, girando); liga(gArFora, girando); liga(gUmid, girando);
   const ur = no.relativeHumidity;                   // UR 45 % quase nada, 90 % bem visível
   gUmid.style.opacity = ur == null ? 0.1 : (0.05 + 0.4 * Math.min(1, Math.max(0, (ur - 0.45) / 0.45))).toFixed(2);
-  cartao('vent', girando ? 'verde' : 'cinza', `2 ventiladores · ${num(no.fanRatedPower, 0)} W`, girando ? 'Ligados' : 'Desligados',
-         `liga ≥ ${e.fanOnTemperature} °C · desliga ≤ ${e.fanOffTemperature} °C`);
+  cartao('vent', cVent.falha ? 'vermelho' : girando ? 'verde' : 'cinza', `2 ventiladores · ${num(no.fanRatedPower, 0)} W`,
+         cVent.falha ? cVent.valor : `${cVent.rele ? 'Ligados' : 'Desligados'} · ${cVent.leitura}`,
+         cVent.falha ? cVent.motivo : `${cVent.ok} · liga ≥ ${e.fanOnTemperature} °C · desliga ≤ ${e.fanOffTemperature} °C`);
 
   const capacidade = no.tankCapacity || 500, litros = no.tankWaterVolume, minimo = e.irrigationMinTankVolume;
   const noMinimo = litros != null && litros < minimo;
-  const ligada = no.pumpState === 'ON';
+  const ligada = cBomba.real;
   liga(gAsp, ligada);
   for (const l of [cano, canoDentro, ...linhasAsp]) l.setAttribute('stroke', ligada ? '#3ea8ff' : '#2b3036');
-  cartao('bomba', ligada ? 'azul' : noMinimo ? 'vermelho' : 'cinza', `Aspersão · bomba ${num(no.pumpRatedPower, 0)} W`,
-         `${ligada ? 'Ligada' : noMinimo ? 'Bloqueada' : 'Desligada'} · ${num(no.waterFlow)} L/min`,
-         noMinimo ? `caixa abaixo de ${num(minimo, 0)} L: não roda a seco`
-           : ligada && no.waterFlow != null && no.waterFlow < VAZAO_BAIXA ? 'vazão baixa: filtro ou cano entupido?' : 'medidor de vazão no cano');
+  cartao('bomba', cBomba.falha || noMinimo ? 'vermelho' : ligada ? 'azul' : 'cinza', `Aspersão · bomba ${num(no.pumpRatedPower, 0)} W`,
+         cBomba.falha ? cBomba.valor : `${cBomba.rele ? 'Ligada' : noMinimo ? 'Bloqueada' : 'Desligada'} · ${cBomba.leitura}`,
+         cBomba.falha ? cBomba.motivo
+           : noMinimo ? `caixa abaixo de ${num(minimo, 0)} L: não roda a seco`
+           : ligada && no.waterFlow != null && no.waterFlow < VAZAO_BAIXA ? 'vazão baixa: filtro ou cano entupido?' : cBomba.ok);
 
   const fracao = litros == null ? 0 : Math.min(1, Math.max(0, litros / capacidade));
   const cc = litros == null ? 'cinza' : noMinimo ? 'vermelho' : fracao < RESERVA ? 'laranja' : 'verde';

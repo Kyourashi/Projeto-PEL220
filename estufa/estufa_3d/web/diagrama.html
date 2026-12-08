@@ -5,62 +5,116 @@
 <title>PEL220 · Estufa: diagrama ao vivo</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!--
-  O diagrama ao vivo: a arquitetura da estufa com os dados reais passando por ela.
-  A cada leitura de api/estado (o servidor busca no Orion), a página compara com a anterior:
-    - medida nova da ESP32 (TimeInstant do Device)  -> pulso azul ESP32 → MQTT → IoT Agent → Orion,
-      e dali para o Cygnus → MySQL → Grafana e para o gêmeo (as subscrições);
-    - o gêmeo atualizou a entidade dele              -> pulso verde gêmeo → Orion;
-    - o gêmeo decidiu (decisionsCount subiu)         -> pulso laranja gêmeo → Orion → IoT Agent → MQTT → ESP32;
-    - um relé mudou                                  -> pulso ESP32 → atuadores, e o registro diz quem mandou;
-    - leitura nova do clima (dateObserved)           -> pulso roxo clima-externo (open-meteo) → gravador-clima → Orion.
+  O diagrama ao vivo: a arquitetura da estufa com os dados reais passando por ela, e o ESTADO de cada peça.
+  Duas leituras:
+    - api/estado (a cada 2 s, ou 0,5 s acelerado): o "agora" das entidades no Orion;
+    - api/saude  (a cada 5 s): cada serviço responde? (HTTP ou TCP) e as subscrições do Orion
+      (status, notificações enviadas, a última com sucesso, falhas).
+  Cada caixa ganha um selo: funcionando · aguardando · atrasado · fora do ar · FALHA · ocioso.
+  Cada acionador mostra o relé, o sensor colateral que o confirma e o que ele está esperando para mudar
+  (o limite da regra e o valor de agora). À direita: o resumo, o que está esperando para acontecer e o
+  registro do que acabou de passar.
+  Pulsos (como antes):
+    - medida nova da ESP32 (TimeInstant do Device)  -> azul ESP32 → MQTT → IoT Agent → Orion → Cygnus/gêmeo;
+    - o gêmeo atualizou a entidade dele              -> verde gêmeo → Orion;
+    - o gêmeo decidiu (decisionsCount subiu)         -> laranja gêmeo → Orion → IoT Agent → MQTT → ESP32;
+    - um relé mudou                                  -> ESP32 → atuadores, e o registro diz quem mandou;
+    - leitura nova do clima (dateObserved)           -> roxo clima-externo → gravador-clima → Orion.
 -->
 <style>
   html, body { margin: 0; background: #0f1216; color: #d8dee9; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
   header { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; padding: 14px 22px 4px; }
   h1 { margin: 0 0 4px; font-size: 20px; color: #fff; }
-  header p { margin: 0; color: #9aa4b2; max-width: 860px; }
+  header p { margin: 0; color: #9aa4b2; max-width: 900px; }
   #links a { color: #8ab8ff; text-decoration: none; white-space: nowrap; }
   .legenda { margin-top: 6px; color: #9aa4b2; font-size: 13px; }
   .legenda i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin: 0 4px 0 12px; vertical-align: -1px; }
-  main { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 12px; padding: 4px 16px 16px; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; padding: 4px 16px 16px; }
   svg { width: 100%; height: auto; display: block; }
   .caixa { fill: #181c22; stroke: #2c333d; stroke-width: 1.5; }
-  .caixa.ativa { stroke: #5794f2; }
   .tit { fill: #fff; font-size: 15px; font-weight: 700; }
   .sub { fill: #8e99a8; font-size: 11.5px; }
   .val { fill: #d8dee9; font-size: 12.5px; }
-  .val b { fill: #fff; }
+  .mini { font-size: 11px; fill: #8e99a8; }
+  .selo { font-size: 11.5px; font-weight: 700; text-anchor: end; }
   .seta { fill: none; stroke: #39414d; stroke-width: 2; marker-end: url(#ponta); }
   .seta.cmd { stroke-dasharray: 6 5; }
+  .seta.parada { stroke: #5a2a31; }
   .rot { fill: #7d8796; font-size: 11px; }
-  .chip rect { fill: #262b33; stroke: #39414d; }
-  .chip text { fill: #9aa4b2; font-size: 12px; font-weight: 600; }
-  .chip.on rect { fill: #1f3b26; stroke: #73bf69; }
-  .chip.on text { fill: #b9f0b0; }
-  .chip.pisca rect { stroke-width: 3; }
+  .chip rect { fill: #20242b; stroke: #39414d; stroke-width: 1.5; }
+  .chip .c1 { fill: #c9d1dc; font-size: 12.5px; font-weight: 700; }
+  .chip .ce { font-size: 11.5px; font-weight: 700; text-anchor: end; fill: #8e8e8e; }
+  .chip .c2, .chip .c3 { font-size: 11px; fill: #8e99a8; }
+  .chip.on rect { fill: #1b3322; stroke: #73bf69; } .chip.on .ce { fill: #9fe3a7; }
+  .chip.falha rect { fill: #3a1a20; stroke: #f2495c; } .chip.falha .ce, .chip.falha .c2 { fill: #ffb3bd; }
+  .chip.bloq rect { fill: #3a2a16; stroke: #ff9830; } .chip.bloq .ce { fill: #ffc58a; }
+  .chip.pisca rect { stroke-width: 3.5; }
   .zona { fill: none; stroke: #2a3039; stroke-dasharray: 4 6; }
   .zona-rot { fill: #5f6977; font-size: 11px; letter-spacing: .08em; }
   a.caixa-link { cursor: pointer; }
   a.caixa-link:hover .caixa { stroke: #8ab8ff; }
-  #registro { background: #14181d; border: 1px solid #2c333d; border-radius: 10px; padding: 12px 14px; align-self: start; }
-  #registro h2 { margin: 0 0 8px; font-size: 15px; color: #fff; }
-  #registro .agora { color: #9aa4b2; font-size: 12.5px; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid #262c34; }
-  #eventos { list-style: none; margin: 0; padding: 0; }
+  aside { display: flex; flex-direction: column; gap: 10px; align-self: start; }
+  aside section { background: #14181d; border: 1px solid #2c333d; border-radius: 10px; padding: 12px 14px; }
+  aside h2 { margin: 0 0 8px; font-size: 15px; color: #fff; }
+  #resumo { display: flex; gap: 6px; flex-wrap: wrap; }
+  #resumo span { padding: 3px 9px; border-radius: 12px; background: #20242b; font-size: 12.5px; font-weight: 600; }
+  #agora { color: #9aa4b2; font-size: 12.5px; margin-top: 8px; }
+  #esperas, #eventos { list-style: none; margin: 0; padding: 0; }
+  #esperas li { padding: 5px 0 5px 10px; border-left: 3px solid #fade2a; margin-bottom: 5px; font-size: 12.5px; }
+  #esperas li.bloq { border-color: #ff9830; } #esperas li.falha { border-color: #f2495c; }
+  #esperas li small, #eventos li small { display: block; color: #7d8796; font-size: 11.5px; }
   #eventos li { padding: 7px 0 7px 12px; border-left: 3px solid #39414d; margin-bottom: 6px; font-size: 13px; animation: entra .4s ease-out; }
-  #eventos li small { display: block; color: #7d8796; font-size: 11.5px; }
-  #eventos li.azul { border-color: #5794f2; } #eventos li.verde { border-color: #73bf69; }
+  #eventos li.azul { border-color: #5794f2; } #eventos li.verde { border-color: #73bf69; } #eventos li.vermelho { border-color: #f2495c; }
   #eventos li.laranja { border-color: #ff9830; } #eventos li.roxo { border-color: #b877d9; } #eventos li.cinza { border-color: #8e8e8e; }
   @keyframes entra { from { opacity: 0; transform: translateX(8px); } }
   #status { color: #f2495c; font-size: 13px; }
-  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+  #quadro { position: relative; border: 1px solid #1f242b; border-radius: 10px; overflow: hidden; background: #0f1216; }
+  #quadro svg { cursor: grab; touch-action: none; user-select: none; }
+  #quadro svg.arrastando { cursor: grabbing; }
+  #zoom { padding: 8px 10px; border-bottom: 1px solid #1f242b; display: flex; gap: 5px; flex-wrap: wrap; z-index: 2; }
+  #zoom button { background: rgba(23, 26, 32, .92); color: #c9d1dc; border: 1px solid #3a3f47; border-radius: 7px;
+    padding: 4px 9px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  #zoom button:hover { border-color: #5794f2; color: #fff; }
+  #zoom span { align-self: center; color: #7d8796; font-size: 12px; margin-left: 4px; }
+  .fio { fill: none; stroke: #3a424e; stroke-width: 2; }
+  .fio.dado { marker-end: url(#ponta); }
+  .fio.energia { stroke-width: 3; }
+  .fio.energia.on { stroke: #fade2a; stroke-dasharray: 7 6; animation: corre .6s linear infinite; }
+  .fio.acopla { stroke-dasharray: 2 4; }
+  .fio.acopla.on { stroke: #3fb8af; animation: corre 1s linear infinite; }
+  @keyframes corre { to { stroke-dashoffset: -13; } }
+  .gira { animation: gira .7s linear infinite; transform-box: fill-box; transform-origin: center; }
+  @keyframes gira { to { transform: rotate(360deg); } }
+  .pulsa { animation: pulsa 1s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+  @keyframes pulsa { 50% { transform: scale(1.25); opacity: .7; } }
+  .comp rect.fundo { fill: #1c2027; stroke: #353c47; stroke-width: 1.3; }
+  .comp.on rect.fundo { fill: #1b3322; stroke: #73bf69; }
+  .comp.ok rect.fundo { stroke: #73bf69; }
+  .comp.ok .n4 { fill: #9fe3a7; }
+  .comp.on .n4.conf { fill: #9fe3a7; }
+  .comp.falha rect.fundo { fill: #3a1a20; stroke: #f2495c; }
+  .comp.bloq rect.fundo { fill: #3a2a16; stroke: #ff9830; }
+  .comp.pisca rect.fundo { stroke-width: 3.5; }
+  .comp .n1 { fill: #e6e9ee; font-size: 12.5px; font-weight: 700; }
+  .comp .n2 { fill: #8e99a8; font-size: 10.5px; }
+  .comp .n3 { fill: #fff; font-size: 15px; font-weight: 700; }
+  .comp .n4 { fill: #8e99a8; font-size: 10.5px; }
+  .comp.falha .n4, .comp.falha .n3 { fill: #ffb3bd; }
+  .pino { fill: #b9c2cf; font-size: 10.5px; font-family: ui-monospace, Consolas, monospace; }
+  .proto { fill: #7d8796; font-size: 10px; }
+  .passo { fill: #9aa4b2; font-size: 11.5px; }
+  .passo.ativo { fill: #fff; font-weight: 700; }
+  .json { fill: #b9f0b0; font-size: 10.5px; font-family: ui-monospace, Consolas, monospace; white-space: pre; }
+  @media (max-width: 1150px) { main { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <header>
   <div>
     <h1>Como a estufa funciona: o diagrama ao vivo</h1>
-    <p>Cada caixa é um serviço que está rodando agora, com os valores reais. Cada medida, notificação e comando aparece
-       como um pulso correndo pelas setas, na ordem em que acontece. À direita, o registro do que acabou de passar.</p>
+    <p>Cada caixa é um serviço real, com os valores de agora e um selo do estado dele: <b style="color:#73bf69">funcionando</b>,
+       <b style="color:#fade2a">aguardando</b>, <b style="color:#ff9830">atrasado</b> ou <b style="color:#f2495c">fora do ar / FALHA</b>.
+       Cada acionador mostra o relé, o sensor que confirma e o que ele espera para mudar. Os pulsos são as mensagens reais.</p>
     <div class="legenda">Pulsos:<i style="background:#5794f2"></i>medida subindo da ESP32
       <i style="background:#73bf69"></i>gêmeo digital <i style="background:#ff9830"></i>comando descendo até a ESP32
       <i style="background:#b877d9"></i>clima de fora <i style="background:#8e8e8e"></i>a página lendo o Orion
@@ -69,280 +123,749 @@
   <div id="links"><a href="./">Estufa em 3D</a> &nbsp;·&nbsp; <a href="svg">Versão leve (SVG)</a> &nbsp;·&nbsp; <a id="link-painel" href="#">Painel →</a></div>
 </header>
 <main>
-<svg id="diagrama" viewBox="0 0 1400 760" role="img" aria-label="Diagrama da arquitetura da estufa com os dados ao vivo">
+<div id="quadro">
+<div id="zoom"><button type="button" data-vista="tudo">Tudo</button><button type="button" data-vista="sensores">Sensores</button>
+  <button type="button" data-vista="placa">ESP32</button><button type="button" data-vista="atuadores">Atuadores</button>
+  <button type="button" data-vista="plataforma">Plataforma</button><button type="button" data-z="1.4">+</button><button type="button" data-z="0.7">−</button>
+  <span>roda do mouse: zoom · arraste para andar · duplo clique: tudo</span></div>
+<svg id="diagrama" viewBox="-630 0 2030 995" role="img" aria-label="Diagrama da arquitetura da estufa com os dados e o estado de cada serviço ao vivo">
   <defs>
     <marker id="ponta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#4a5361"/></marker>
     <filter id="brilho" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="4"/></filter>
   </defs>
 
-  <!-- zonas: campo (borda), plataforma FIWARE (nuvem), aplicações -->
-  <rect class="zona" x="16" y="30" width="268" height="715" rx="14"/>
-  <text class="zona-rot" x="30" y="22">CAMPO (BORDA)</text>
-  <rect class="zona" x="306" y="30" width="790" height="715" rx="14"/>
+  <!-- zonas -->
+  <rect class="zona" x="-618" y="30" width="902" height="955" rx="14"/>
+  <text class="zona-rot" x="-604" y="22">CAMPO (BORDA) · OS SENSORES, A ESP32-001, OS RELÉS E AS CARGAS</text>
+  <rect class="zona" x="306" y="30" width="790" height="950" rx="14"/>
   <text class="zona-rot" x="320" y="22">PLATAFORMA FIWARE (DOCKER)</text>
-  <rect class="zona" x="1116" y="30" width="270" height="715" rx="14"/>
+  <rect class="zona" x="1116" y="30" width="270" height="950" rx="14"/>
   <text class="zona-rot" x="1130" y="22">HISTÓRICO E VISUALIZAÇÃO</text>
 
   <!-- setas (os pulsos correm por elas) -->
   <g id="setas">
-    <path id="s-sens-esp" class="seta" d="M150,262 L150,298"/>
-    <path id="s-esp-atu" class="seta" d="M150,478 L150,516"/>
-    <path id="s-esp-mqtt" class="seta" d="M262,372 L338,372"/>
-    <path id="s-mqtt-esp" class="seta cmd" d="M338,412 L262,412"/>
-    <path id="s-mqtt-iota" class="seta" d="M518,372 L578,372"/>
-    <path id="s-iota-mqtt" class="seta cmd" d="M578,412 L518,412"/>
-    <path id="s-iota-orion" class="seta" d="M768,372 L838,372"/>
-    <path id="s-orion-iota" class="seta cmd" d="M838,412 L768,412"/>
-    <path id="s-orion-gemeo" class="seta" d="M910,282 L910,236"/>
-    <path id="s-gemeo-orion" class="seta cmd" d="M1010,236 L1010,282"/>
-    <path id="s-orion-cygnus" class="seta" d="M1074,322 L1138,322"/>
-    <path id="s-cygnus-mysql" class="seta" d="M1250,370 L1250,404"/>
-    <path id="s-mysql-grafana" class="seta" d="M1250,498 L1250,532"/>
-    <path id="s-orion-pagina" class="seta" d="M960,494 L960,566"/>
-    <path id="s-meteo-grav" class="seta" d="M672,688 L672,662"/>
-    <path id="s-grav-orion" class="seta" d="M768,610 L806,610 L806,462 L838,462"/>
+    <path id="s-esp-mqtt" class="seta" d="M270,470 L336,470"/>
+    <path id="s-mqtt-esp" class="seta cmd" d="M336,520 L270,520"/>
+    <path id="s-mqtt-iota" class="seta" d="M518,470 L576,470"/>
+    <path id="s-iota-mqtt" class="seta cmd" d="M576,520 L518,520"/>
+    <path id="s-iota-orion" class="seta" d="M768,470 L836,470"/>
+    <path id="s-orion-iota" class="seta cmd" d="M836,520 L768,520"/>
+    <path id="s-orion-mongo" class="seta" d="M836,352 L802,352 L802,258 L770,258"/>
+    <path id="s-orion-gemeo" class="seta" d="M900,330 L900,294"/>
+    <path id="s-gemeo-orion" class="seta cmd" d="M960,294 L960,330"/>
+    <path id="s-orion-cygnus" class="seta" d="M1074,392 L1136,392"/>
+    <path id="s-cygnus-mysql" class="seta" d="M1250,472 L1250,506"/>
+    <path id="s-mysql-grafana" class="seta" d="M1250,640 L1250,676"/>
+    <path id="s-orion-pagina" class="seta" d="M956,602 L956,696"/>
+    <path id="s-meteo-grav" class="seta" d="M672,850 L672,814"/>
+    <path id="s-grav-orion" class="seta" d="M768,756 L806,756 L806,578 L836,578"/>
   </g>
   <g>
-    <text class="rot" x="268" y="364">medidas</text>
-    <text class="rot" x="268" y="428">comandos</text>
-    <text class="rot" x="522" y="364">MQTT</text>
-    <text class="rot" x="522" y="428">MQTT</text>
-    <text class="rot" x="772" y="364">NGSI-v2</text>
-    <text class="rot" x="772" y="428">comando</text>
-    <text class="rot" x="830" y="262">subscrição</text>
-    <text class="rot" x="1018" y="262">PATCH</text>
-    <text class="rot" x="1076" y="314">subscrição</text>
-    <text class="rot" x="968" y="536">GET a cada 2 s</text>
-    <text class="rot" x="812" y="540">NGSI-v2</text>
+    <text class="rot" x="274" y="462">medidas</text>
+    <text class="rot" x="274" y="536">comandos</text>
+    <text class="rot" x="522" y="462">MQTT</text>
+    <text class="rot" x="522" y="536">MQTT</text>
+    <text class="rot" x="772" y="462">NGSI-v2</text>
+    <text class="rot" x="772" y="536">comando</text>
+    <text class="rot" x="808" y="300">persiste</text>
+    <text class="rot" x="894" y="316" id="l-sub-gemeo" text-anchor="end">subscrição</text>
+    <text class="rot" x="966" y="316">PATCH</text>
+    <text class="rot" x="1078" y="384">subscrição</text>
+    <text class="rot" x="1078" y="410" id="l-sub-cyg"></text>
+    <text class="rot" x="964" y="650">GET /api/estado</text>
+    <text class="rot" x="812" y="676">NGSI-v2</text>
   </g>
 
   <!-- caixas -->
   <g id="caixas">
     <g id="c-sens">
-      <rect class="caixa" x="30" y="44" width="240" height="218" rx="10"/>
-      <text class="tit" x="46" y="70">Sensores</text>
-      <text class="sub" x="46" y="88">medem a estufa a cada medida</text>
-      <text class="val" x="46" y="114" id="v-dht">DHT22 (ar): —</text>
-      <text class="val" x="46" y="136" id="v-solo">Solo capacitivo: —</text>
-      <text class="val" x="46" y="158" id="v-bh">BH1750 dentro: —</text>
-      <text class="val" x="46" y="180" id="v-teto">BH1750 teto: —</text>
-      <text class="val" x="46" y="202" id="v-caixa">Ultrassom (caixa): —</text>
-      <text class="val" x="46" y="224" id="v-vazao">Vazão (bomba): —</text>
-      <text class="sub" x="46" y="248" id="v-sens-hora"></text>
+      <rect class="caixa" x="-610" y="40" width="232" height="456" rx="10"/>
+      <text class="tit" x="-596" y="64">Sensores do ambiente</text>
     </g>
     <g id="c-esp">
-      <rect class="caixa" x="30" y="298" width="240" height="180" rx="10"/>
-      <text class="tit" x="46" y="324">ESP32-001</text>
-      <text class="sub" x="46" y="342" id="v-esp-modo">simulada: física da estufa + regras na borda</text>
-      <text class="val" x="46" y="368">regras locais (decide sozinha):</text>
-      <text class="sub" x="46" y="388" id="v-reg1">ventiladores ≥ 24 °C, desliga ≤ 22 °C</text>
-      <text class="sub" x="46" y="406" id="v-reg2">bomba &lt; 30 % · ≥ 45 % · caixa ≥ 100 L</text>
-      <text class="sub" x="46" y="424" id="v-reg3">lâmpadas &lt; 15 klx, apagam &gt; 20 klx</text>
-      <text class="sub" x="46" y="442" id="v-reg4">névoa VPD ≥ 1,25, desliga ≤ 0,95 kPa</text>
-      <text class="sub" x="46" y="464">publica /json/estufa/estufa001/attrs</text>
+      <rect class="caixa" x="-80" y="44" width="350" height="516" rx="10"/>
+      <text class="tit" x="-64" y="70">ESP32-001</text>
+      <text class="sub" x="-64" y="88">pinagem sugerida (o projeto não fixou os pinos)</text>
+      <text class="sub" x="66" y="110" id="v-esp-modo">física da estufa + regras na borda</text>
+      <text class="val" x="66" y="128" id="v-esp-pub">publicação: —</text>
+      <text class="sub" x="66" y="150">a cada medida, a placa:</text>
+      <text class="passo" x="66" y="170" id="p-1">1 lê os 5 sensores e os 4 colaterais</text>
+      <text class="passo" x="66" y="190" id="p-2">2 calcula o VPD (Tetens): —</text>
+      <text class="proto" x="78" y="204">e_s = 0,6108·exp(17,27·t/(t+237,3))</text>
+      <text class="proto" x="78" y="216">v = e_s·(1 − h)</text>
+      <text class="passo" x="66" y="236" id="p-3">3 converte a caixa em litros: —</text>
+      <text class="proto" x="78" y="250">a = 1000·A·(H − d)</text>
+      <text class="passo" x="66" y="270" id="p-4">4 aplica a regra local (histerese):</text>
+      <text class="mini" x="78" y="286" id="v-reg1">ventiladores ≥ 24 °C, desliga ≤ 22 °C</text>
+      <text class="mini" x="78" y="300" id="v-reg2">bomba ≤ 30 % · ≥ 45 % · caixa ≥ 100 L</text>
+      <text class="mini" x="78" y="314" id="v-reg3">lâmpadas ≤ 15 klx, apagam ≥ 20 klx</text>
+      <text class="mini" x="78" y="328" id="v-reg4">névoa VPD ≥ 1,25, desliga ≤ 0,95 kPa</text>
+      <text class="passo" x="66" y="350" id="p-5">5 confere relé × colateral:</text>
+      <text class="val" x="78" y="368" id="v-esp-conf">—</text>
+      <text class="passo" x="66" y="390" id="p-6">6 publica o JSON no MQTT →</text>
+      <text class="proto" x="78" y="404">/json/estufa/estufa001/attrs</text>
+      <text class="passo" x="66" y="426" id="p-7">7 escuta os comandos ←</text>
+      <text class="proto" x="78" y="440">/estufa/estufa001/cmd → /cmdexe</text>
+      <text class="mini" x="66" y="464" id="v-esp-falhas"></text>
+      <text class="proto" x="-64" y="530">↓ saídas: bobinas dos 4 relés</text>
+      <text class="proto" x="128" y="530">↑ entradas: os 4 colaterais</text>
+      <text class="proto" x="-64" y="546">relés: GPIO25 · 26 · 27 · 13</text>
+      <text class="proto" x="128" y="546">GPIO23 · 19 · 35 · 32</text>
     </g>
     <g id="c-atu">
-      <rect class="caixa" x="30" y="516" width="240" height="220" rx="10"/>
-      <text class="tit" x="46" y="542">Atuadores (relés)</text>
-      <text class="sub" x="46" y="560">quem mandou aparece no registro</text>
-      <g class="chip" id="r-fan"><rect x="46" y="574" width="208" height="30" rx="7"/><text x="58" y="594">2 ventiladores · 541 W</text></g>
-      <g class="chip" id="r-pump"><rect x="46" y="612" width="208" height="30" rx="7"/><text x="58" y="632">Bomba · 750 W</text></g>
-      <g class="chip" id="r-lamp"><rect x="46" y="650" width="208" height="30" rx="7"/><text x="58" y="670">Lâmpadas LED · 2.000 W</text></g>
-      <g class="chip" id="r-mist"><rect x="46" y="688" width="208" height="30" rx="7"/><text x="58" y="708">Nebulização · 48 W</text></g>
+      <rect class="caixa" x="-610" y="578" width="572" height="400" rx="10"/>
+      <text class="tit" x="-596" y="602">Acionadores: colateral ← carga ← relé ← ESP32</text>
+    </g>
+    <g id="c-json">
+      <rect class="caixa" x="330" y="214" width="232" height="190" rx="10"/>
+      <text class="tit" x="344" y="240">A última mensagem MQTT</text>
+      <text class="sub" x="344" y="256">…/attrs · reconstruída do Orion</text>
+      <text class="json" x="344" y="276" id="js-1"></text>
+      <text class="json" x="344" y="291" id="js-2"></text>
+      <text class="json" x="344" y="306" id="js-3"></text>
+      <text class="json" x="344" y="321" id="js-4"></text>
+      <text class="json" x="344" y="336" id="js-5"></text>
+      <text class="json" x="344" y="351" id="js-6"></text>
+      <text class="json" x="344" y="366" id="js-7"></text>
+      <text class="json" x="344" y="381" id="js-8"></text>
+      <text class="mini" x="344" y="397" id="js-9"></text>
+    </g>
+    <g id="c-fluxo">
+      <rect class="caixa" x="330" y="44" width="470" height="152" rx="10"/>
+      <text class="tit" x="346" y="70">O caminho de uma medida, agora</text>
+      <text class="val" x="346" y="94" id="pl-1"></text>
+      <text class="val" x="346" y="114" id="pl-2"></text>
+      <text class="val" x="346" y="134" id="pl-3"></text>
+      <text class="val" x="346" y="154" id="pl-4"></text>
+      <text class="val" x="566" y="94" id="pl-5"></text>
+      <text class="val" x="566" y="114" id="pl-6"></text>
+      <text class="val" x="566" y="134" id="pl-7"></text>
+      <text class="val" x="566" y="154" id="pl-8"></text>
+      <text class="mini" x="346" y="182" id="pl-resumo"></text>
+    </g>
+    <g id="c-mongo">
+      <rect class="caixa" x="578" y="214" width="190" height="88" rx="10"/>
+      <text class="tit" x="594" y="240">MongoDB</text>
+      <text class="sub" x="594" y="258">porta 27017 · banco do Orion</text>
+      <text class="val" x="594" y="282" id="v-mongo">—</text>
     </g>
     <g id="c-mqtt">
-      <rect class="caixa" x="338" y="330" width="180" height="124" rx="10"/>
-      <text class="tit" x="354" y="356">Mosquitto</text>
-      <text class="sub" x="354" y="374">broker MQTT · porta 1883</text>
-      <text class="val" x="354" y="400">sobe: …/attrs</text>
-      <text class="val" x="354" y="420">desce: …/cmd</text>
-      <text class="sub" x="354" y="442">só repassa as mensagens</text>
+      <rect class="caixa" x="338" y="420" width="180" height="150" rx="10"/>
+      <text class="tit" x="354" y="446">Mosquitto</text>
+      <text class="sub" x="354" y="464">broker MQTT · porta 1883</text>
+      <text class="val" x="354" y="490">sobe: …/attrs</text>
+      <text class="val" x="354" y="510">desce: …/cmd</text>
+      <text class="mini" x="354" y="534" id="v-mqtt">—</text>
+      <text class="mini" x="354" y="552">só repassa as mensagens</text>
     </g>
     <g id="c-iota">
-      <rect class="caixa" x="578" y="330" width="190" height="124" rx="10"/>
-      <text class="tit" x="594" y="356">IoT Agent JSON</text>
-      <text class="sub" x="594" y="374">porta 4041 · tradutor</text>
-      <text class="val" x="594" y="400">MQTT → NGSI-v2 (medidas)</text>
-      <text class="val" x="594" y="420">NGSI-v2 → MQTT (comandos)</text>
-      <text class="sub" x="594" y="442">ESP32 provisionada no tenant estufa</text>
+      <rect class="caixa" x="578" y="420" width="190" height="150" rx="10"/>
+      <text class="tit" x="594" y="446">IoT Agent JSON</text>
+      <text class="sub" x="594" y="464">porta 4041 · tradutor</text>
+      <text class="val" x="594" y="490">MQTT → NGSI-v2 (medidas)</text>
+      <text class="val" x="594" y="510">NGSI-v2 → MQTT (comandos)</text>
+      <text class="mini" x="594" y="534" id="v-iota">—</text>
+      <text class="mini" x="594" y="552">ESP32 provisionada · tenant estufa</text>
+    </g>
+    <g id="c-sim">
+      <rect class="caixa" x="338" y="600" width="180" height="120" rx="10"/>
+      <text class="tit" x="354" y="626">Controle da simulação</text>
+      <text class="sub" x="354" y="644">porta 8081, só na rede interna</text>
+      <text class="val" x="354" y="668" id="v-sim1">—</text>
+      <text class="mini" x="354" y="688" id="v-sim2"></text>
+      <text class="mini" x="354" y="706" id="v-sim3"></text>
     </g>
     <g id="c-orion">
-      <rect class="caixa" x="838" y="282" width="236" height="212" rx="10"/>
-      <text class="tit" x="854" y="308">Orion Context Broker</text>
-      <text class="sub" x="854" y="326">porta 1026 · o "agora" · tenant estufa</text>
-      <text class="val" x="854" y="354" id="v-o-dev">Device:ESP32-001</text>
-      <text class="sub" x="854" y="372" id="v-o-dev2">—</text>
-      <text class="val" x="854" y="398">AgriGreenhouse:001</text>
-      <text class="sub" x="854" y="416">os limites da alface (faixas)</text>
-      <text class="val" x="854" y="442" id="v-o-clima">WeatherObserved:FEI</text>
-      <text class="val" x="854" y="468" id="v-o-gemeo">DigitalTwin (gêmeo)</text>
-      <text class="sub" x="854" y="486" id="v-o-gemeo2">—</text>
+      <rect class="caixa" x="838" y="330" width="236" height="272" rx="10"/>
+      <text class="tit" x="854" y="356">Orion Context Broker</text>
+      <text class="sub" x="854" y="374">porta 1026 · o "agora" · tenant estufa</text>
+      <text class="val" x="854" y="400">Device:ESP32-001</text>
+      <text class="mini" x="854" y="416" id="v-o-dev2">—</text>
+      <text class="val" x="854" y="440">AgriGreenhouse:001</text>
+      <text class="mini" x="854" y="456">os limites da alface (as faixas)</text>
+      <text class="val" x="854" y="480">WeatherObserved:FEI</text>
+      <text class="mini" x="854" y="496" id="v-o-clima">—</text>
+      <text class="val" x="854" y="520">DigitalTwin:Estufa-001</text>
+      <text class="mini" x="854" y="536" id="v-o-gemeo2">—</text>
+      <text class="val" x="854" y="562" id="v-o-subs">subscrições: —</text>
+      <text class="mini" x="854" y="580" id="v-o-subs2"></text>
     </g>
     <g id="c-gemeo">
-      <rect class="caixa" x="838" y="44" width="236" height="192" rx="10"/>
+      <rect class="caixa" x="838" y="44" width="236" height="250" rx="10"/>
       <text class="tit" x="854" y="70">Gêmeo digital</text>
       <text class="sub" x="854" y="88">porta 3004 · Kalman + modelo da Aula 2</text>
-      <text class="val" x="854" y="114" id="v-g-prev">Daqui a 1 h: —</text>
-      <text class="val" x="854" y="136" id="v-g-erro">Erro da previsão: —</text>
-      <text class="val" x="854" y="158" id="v-g-irr">Próxima irrigação: —</text>
-      <text class="val" x="854" y="180" id="v-g-cmd">Comandos: —</text>
-      <text class="sub" x="854" y="202" id="v-g-dec">—</text>
-      <text class="sub" x="854" y="220" id="v-g-dec2"></text>
+      <text class="mini" x="854" y="106" id="v-g-modo">—</text>
+      <text class="val" x="854" y="130" id="v-g-prev">Daqui a 1 h: —</text>
+      <text class="val" x="854" y="150" id="v-g-erro">Erro da previsão: —</text>
+      <text class="val" x="854" y="170" id="v-g-irr">Próxima irrigação: —</text>
+      <text class="val" x="854" y="190" id="v-g-cmd">Comandos: —</text>
+      <text class="val" x="854" y="210" id="v-g-anom">Anomalia: —</text>
+      <text class="mini" x="854" y="234">última decisão:</text>
+      <text class="mini" x="854" y="250" id="v-g-dec">—</text>
+      <text class="mini" x="854" y="266" id="v-g-dec2"></text>
+      <text class="mini" x="854" y="284" id="v-g-rec"></text>
     </g>
     <g id="c-cygnus">
-      <rect class="caixa" x="1138" y="276" width="236" height="94" rx="10"/>
-      <text class="tit" x="1154" y="302">Cygnus</text>
-      <text class="sub" x="1154" y="320">recebe as notificações do Orion</text>
-      <text class="val" x="1154" y="344">grava cada mudança no MySQL</text>
-      <text class="sub" x="1154" y="362">(medidas, clima e gêmeo)</text>
+      <rect class="caixa" x="1138" y="330" width="236" height="142" rx="10"/>
+      <text class="tit" x="1154" y="356">Cygnus</text>
+      <text class="sub" x="1154" y="374">porta 5050 · grava cada mudança</text>
+      <text class="val" x="1154" y="398" id="v-cyg1">medidas: —</text>
+      <text class="val" x="1154" y="418" id="v-cyg2">gêmeo: —</text>
+      <text class="val" x="1154" y="438" id="v-cyg3">clima: —</text>
+      <text class="mini" x="1154" y="458" id="v-cyg4"></text>
     </g>
     <g id="c-mysql">
-      <rect class="caixa" x="1138" y="404" width="236" height="94" rx="10"/>
-      <text class="tit" x="1154" y="430">MySQL</text>
-      <text class="sub" x="1154" y="448">porta 3306 · banco estufa</text>
-      <text class="val" x="1154" y="472">o histórico (o passado)</text>
-      <text class="sub" x="1154" y="490">uma linha por atributo e instante</text>
+      <rect class="caixa" x="1138" y="506" width="236" height="134" rx="10"/>
+      <text class="tit" x="1154" y="532">MySQL</text>
+      <text class="sub" x="1154" y="550">porta 3306 · banco estufa</text>
+      <text class="val" x="1154" y="574">o histórico (o passado)</text>
+      <text class="mini" x="1154" y="592">tabelas Device, DigitalTwin e</text>
+      <text class="mini" x="1154" y="608">WeatherObserved, uma linha por atributo</text>
+      <text class="mini" x="1154" y="626" id="v-mysql">—</text>
     </g>
     <a class="caixa-link" id="a-grafana" href="#" target="_blank">
       <g id="c-grafana">
-        <rect class="caixa" x="1138" y="532" width="236" height="110" rx="10"/>
-        <text class="tit" x="1154" y="558">Grafana</text>
-        <text class="sub" x="1154" y="576">porta 3002 · clique para abrir</text>
-        <text class="val" x="1154" y="600">painel: medidas × previsão,</text>
-        <text class="val" x="1154" y="620">energia, água, idade dos dados</text>
+        <rect class="caixa" x="1138" y="676" width="236" height="130" rx="10"/>
+        <text class="tit" x="1154" y="702">Grafana</text>
+        <text class="sub" x="1154" y="720">porta 3002 · clique para abrir</text>
+        <text class="val" x="1154" y="744">5 perguntas: agora, faixas,</text>
+        <text class="val" x="1154" y="762">energia, gêmeo, relé × sensor</text>
+        <text class="mini" x="1154" y="786" id="v-graf">—</text>
       </g>
     </a>
+    <g id="c-legenda">
+      <rect class="caixa" x="1138" y="830" width="236" height="142" rx="10"/>
+      <text class="tit" x="1154" y="856">Os selos</text>
+      <text class="mini" x="1154" y="878"><tspan fill="#73bf69" font-weight="700">● funcionando</tspan> respondeu e os dados chegam</text>
+      <text class="mini" x="1154" y="896"><tspan fill="#fade2a" font-weight="700">● aguardando</tspan> no ar, esperando algo</text>
+      <text class="mini" x="1154" y="914"><tspan fill="#ff9830" font-weight="700">● atrasado</tspan> dado mais velho que o normal</text>
+      <text class="mini" x="1154" y="932"><tspan fill="#f2495c" font-weight="700">● fora do ar</tspan> não respondeu à sonda</text>
+      <text class="mini" x="1154" y="950"><tspan fill="#f2495c" font-weight="700">● FALHA</tspan> relé e sensor não batem</text>
+    </g>
     <g id="c-pagina">
-      <rect class="caixa" x="838" y="566" width="236" height="96" rx="10"/>
-      <text class="tit" x="854" y="592">Estufa 3D / SVG / este diagrama</text>
-      <text class="sub" x="854" y="610">porta 3003 · lê o Orion</text>
-      <text class="val" x="854" y="634" id="v-pag">você está aqui</text>
-      <text class="sub" x="854" y="652" id="v-pag2"></text>
+      <rect class="caixa" x="838" y="696" width="236" height="110" rx="10"/>
+      <text class="tit" x="854" y="722">Estufa 3D / SVG / diagrama</text>
+      <text class="sub" x="854" y="740">porta 3003 · lê o Orion pelo servidor</text>
+      <text class="val" x="854" y="764" id="v-pag">você está aqui</text>
+      <text class="mini" x="854" y="784" id="v-pag2"></text>
     </g>
     <g id="c-grav">
-      <rect class="caixa" x="578" y="560" width="190" height="102" rx="10"/>
-      <text class="tit" x="594" y="586">gravador-clima</text>
-      <text class="sub" x="594" y="604">copia o clima a cada 15 min</text>
-      <text class="val" x="594" y="628" id="v-clima">—</text>
-      <text class="sub" x="594" y="648" id="v-clima2"></text>
+      <rect class="caixa" x="578" y="700" width="190" height="114" rx="10"/>
+      <text class="tit" x="594" y="726">gravador-clima</text>
+      <text class="sub" x="594" y="744">copia o clima a cada 15 min</text>
+      <text class="val" x="594" y="768" id="v-clima">—</text>
+      <text class="mini" x="594" y="788" id="v-clima2"></text>
+      <text class="mini" x="594" y="804" id="v-clima3"></text>
     </g>
     <g id="c-meteo">
-      <rect class="caixa" x="578" y="688" width="190" height="48" rx="10"/>
-      <text class="tit" x="594" y="710">clima-externo</text>
-      <text class="sub" x="594" y="727">serviço da Base · open-meteo</text>
+      <rect class="caixa" x="578" y="850" width="190" height="72" rx="10"/>
+      <text class="tit" x="594" y="876">clima-externo</text>
+      <text class="sub" x="594" y="894">serviço da Base · open-meteo</text>
+      <text class="mini" x="594" y="912" id="v-meteo">—</text>
     </g>
   </g>
+  <g id="campo"></g>
   <g id="pulsos"></g>
 </svg>
+</div>
 
-<aside id="registro">
-  <h2>O que acabou de acontecer</h2>
-  <div class="agora" id="agora">Lendo o Orion…</div>
-  <ul id="eventos"></ul>
+<aside>
+  <section>
+    <h2>Resumo agora</h2>
+    <div id="resumo"><span>lendo…</span></div>
+    <div id="agora">Lendo o Orion…</div>
+  </section>
+  <section>
+    <h2>Esperando para acontecer</h2>
+    <ul id="esperas"><li>lendo…</li></ul>
+  </section>
+  <section>
+    <h2>O que acabou de acontecer</h2>
+    <ul id="eventos"></ul>
+  </section>
 </aside>
 </main>
 
 <script>
 const $ = (id) => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
-const COR = { azul: '#5794f2', verde: '#73bf69', laranja: '#ff9830', roxo: '#b877d9', cinza: '#8e8e8e' };
+const COR = { azul: '#5794f2', verde: '#73bf69', laranja: '#ff9830', roxo: '#b877d9', cinza: '#8e8e8e',
+              vermelho: '#f2495c', amarelo: '#fade2a' };
 const num = (v, d = 1) => v == null || Number.isNaN(+v) ? '—' : (+v).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
 const segundos = (iso) => iso ? Math.max(0, (Date.now() - Date.parse(iso)) / 1000) : null;
-const idade = (iso) => { const s = segundos(iso); return s == null ? '—' : s < 90 ? `há ${Math.round(s)} s` : `há ${Math.round(s / 60)} min`; };
+const tempo = (s) => s == null ? '—' : s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${num(s / 3600)} h`;
+const idade = (iso) => iso ? `há ${tempo(segundos(iso))}` : '—';
+const hora = (iso) => iso ? new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '—';
 function texto(id, t) { const n = $(id); if (n && n.textContent !== t) n.textContent = t; }
+function cor(id, c) { const n = $(id); if (n) n.style.fill = c || ''; }
+const escapar = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+// --- selos: o estado de cada caixa ---------------------------------------------------------------
+const SELO = { ok: [COR.verde, 'funcionando'], espera: [COR.amarelo, 'aguardando'], atraso: [COR.laranja, 'atrasado'],
+               fora: [COR.vermelho, 'fora do ar'], falha: [COR.vermelho, 'FALHA'], ocioso: [COR.cinza, 'ocioso'] };
+const estadoCaixa = {};
+for (const g of document.querySelectorAll('#caixas g[id^="c-"]')) {
+  if (g.id === 'c-legenda') continue;
+  const r = g.querySelector('rect');
+  const t = document.createElementNS(NS, 'text');
+  t.setAttribute('class', 'selo');
+  t.setAttribute('x', +r.getAttribute('x') + +r.getAttribute('width') - 4);   // em cima da caixa, à direita
+  t.setAttribute('y', +r.getAttribute('y') - 6);
+  t.id = 'selo-' + g.id.slice(2);
+  g.appendChild(t);
+}
+function selo(caixa, estado, rotulo) {
+  const [c, nome] = SELO[estado];
+  const t = $('selo-' + caixa);
+  t.textContent = `● ${rotulo || nome}`;
+  t.style.fill = c;
+  const r = $('c-' + caixa).querySelector('rect');
+  r.style.stroke = estado === 'ok' ? '' : c;
+  estadoCaixa[caixa] = estado;
+}
+
+// --- o campo: cada sensor, cada relé, cada carga e cada colateral, com os fios até a ESP32 --------
+const RELES = {
+  fan:  { curto: 'Ventiladores', estado: 'fanState',  check: 'fanCheck',  rotulo: 'Ventiladores', cmd: 'fanOn',  pot: 'fanRatedPower',  sensor: 'tacômetro' },
+  pump: { curto: 'Bomba', estado: 'pumpState', check: 'pumpCheck', rotulo: 'Bomba da aspersão', cmd: 'pumpOn', pot: 'pumpRatedPower', sensor: 'vazão' },
+  lamp: { curto: 'Lâmpadas', estado: 'lampState', check: 'lampCheck', rotulo: 'Lâmpadas LED', cmd: 'lampOn', pot: 'lampRatedPower', sensor: 'ACS712' },
+  mist: { curto: 'Névoa', estado: 'mistState', check: 'mistCheck', rotulo: 'Nebulização', cmd: 'mistOn', pot: 'mistRatedPower', sensor: 'pressão' },
+};
+const pct = (x) => x == null ? null : x * 100;
+const SENSORES = [
+  { id: 'dht', nome: 'DHT22', papel: 'ar: temperatura e umidade', pino: 'GPIO4', proto: 'digital, 1 fio · 40 bits por leitura',
+    conv: 'UR em % ÷ 100 → 0 a 1 (modelo de dados)', attr: 'temperature, relativeHumidity · "t", "h"',
+    val: (no) => `${num(no.temperature)} °C · ${num(pct(no.relativeHumidity), 0)} %`, tem: (no) => no.temperature },
+  { id: 'solo', nome: 'Sensor capacitivo de solo', papel: 'umidade do solo, nos canteiros', pino: 'GPIO34 · ADC1', proto: 'analógico 0 a 3,3 V · ADC de 12 bits',
+    conv: 'calibração seco/molhado → %', attr: 'soilMoisture · "m"', val: (no) => `${num(no.soilMoisture)} %`, tem: (no) => no.soilMoisture },
+  { id: 'bh', nome: 'BH1750 · 0x23', papel: 'luz dentro, na altura das plantas', pino: 'GPIO21/22 · I2C', proto: 'I2C (SDA/SCL) · pino ADDR em 0',
+    conv: '16 bits · 1 lx por contagem · DLI', attr: 'illuminance · "l"', val: (no) => `${num(no.illuminance == null ? null : no.illuminance / 1000)} klx`, tem: (no) => no.illuminance },
+  { id: 'teto', nome: 'BH1750 · 0x5C', papel: 'luz lá fora, no teto', pino: 'GPIO21/22 · I2C', proto: 'o mesmo barramento I2C · ADDR em 1',
+    conv: 'só o sol: é ele que decide as lâmpadas', attr: 'outdoorIlluminance · "e"', val: (no) => `${num(no.outdoorIlluminance == null ? null : no.outdoorIlluminance / 1000)} klx`, tem: (no) => no.outdoorIlluminance },
+  { id: 'ultra', nome: 'Ultrassom na tampa', papel: "água na caixa d'água (500 L)", pino: 'GPIO5/18 · trig/eco', proto: 'pulso de 10 µs no trig · eco em µs',
+    conv: 'd = 343 m/s · t / 2  →  litros', attr: 'tankWaterVolume · "a"', val: (no) => `${num(no.tankWaterVolume, 0)} L`, tem: (no) => no.tankWaterVolume },
+];
+const LINHAS = {
+  fan:  { rele: 'Relé 1', pino: 'GPIO25', carga: '2 ventiladores', icone: 'vent', col: 'Tacômetro Hall', colPino: 'GPIO23 · contador de pulsos',
+          colVal: (no) => `${num(no.fanSpeed, 0)} rpm`, colNum: (no) => no.fanSpeed, limiar: 300, uni: 'rpm', mede: 'mede o eixo' },
+  pump: { rele: 'Relé 2', pino: 'GPIO26', carga: 'Bomba da aspersão', icone: 'gota', col: 'Medidor de vazão (Hall)', colPino: 'GPIO19 · contador de pulsos',
+          colVal: (no) => `${num(no.waterFlow)} L/min`, colNum: (no) => no.waterFlow, limiar: 0.5, uni: 'L/min', mede: 'mede o cano' },
+  lamp: { rele: 'Relé 3', pino: 'GPIO27', carga: 'Lâmpadas LED', icone: 'luz', col: 'ACS712 (corrente)', colPino: 'GPIO35 · ADC1 (com divisor)',
+          colVal: (no) => `${num(no.lampCurrent, 1)} A`, colNum: (no) => no.lampCurrent, limiar: 1, uni: 'A', mede: 'mede a fase' },
+  mist: { rele: 'Relé 4', pino: 'GPIO13', carga: 'Bomba da névoa', icone: 'nevoa', col: 'Transdutor de pressão', colPino: 'GPIO32 · ADC1',
+          colVal: (no) => `${num(no.mistPressure, 1)} bar`, colNum: (no) => no.mistPressure, limiar: 2, uni: 'bar', mede: 'mede a linha' },
+};
+function comp(id, x, y, w, h, extra = '') {           // um componente: fundo e 4 linhas de texto
+  return `<g class="comp" id="${id}"><rect class="fundo" x="${x}" y="${y}" width="${w}" height="${h}" rx="8"/>${extra}` +
+    `<text class="n1" x="${x + 10}" y="${y + 17}" id="${id}-1"></text><text class="n2" x="${x + 10}" y="${y + 31}" id="${id}-2"></text>` +
+    `<text class="n3" x="${x + 10}" y="${y + 50}" id="${id}-3"></text><text class="n4" x="${x + 10}" y="${y + 64}" id="${id}-4"></text></g>`;
+}
+function compBaixo(id, x, y, w, h, dx = 10) {         // versão de 3 linhas, para as linhas dos acionadores
+  return `<g class="comp" id="${id}"><rect class="fundo" x="${x}" y="${y}" width="${w}" height="${h}" rx="8"/>` +
+    `<text class="n1" x="${x + dx}" y="${y + 16}" id="${id}-1"></text><text class="n3" x="${x + dx}" y="${y + 34}" id="${id}-3"></text>` +
+    `<text class="n4" x="${x + dx}" y="${y + 49}" id="${id}-4"></text></g>`;
+}
+const ICONES = {
+  vent: (x, y) => `<g id="ic-fan"><circle cx="${x}" cy="${y}" r="12" fill="#262b33" stroke="#4a5361"/>` +
+    `<g class="pas"><ellipse cx="${x}" cy="${y - 6}" rx="3" ry="6" fill="#8e8e8e"/><ellipse cx="${x + 5.2}" cy="${y + 3}" rx="3" ry="6" fill="#8e8e8e" transform="rotate(120 ${x + 5.2} ${y + 3})"/>` +
+    `<ellipse cx="${x - 5.2}" cy="${y + 3}" rx="3" ry="6" fill="#8e8e8e" transform="rotate(240 ${x - 5.2} ${y + 3})"/></g></g>`,
+  gota: (x, y) => `<g id="ic-pump"><path d="M${x},${y - 12} C${x + 9},${y - 1} ${x + 9},${y + 11} ${x},${y + 11} C${x - 9},${y + 11} ${x - 9},${y - 1} ${x},${y - 12} Z" fill="#2b3036" stroke="#4a5361"/></g>`,
+  luz: (x, y) => `<g id="ic-lamp"><circle class="halo" cx="${x}" cy="${y}" r="15" fill="#fade2a" opacity="0" filter="url(#brilho)"/><circle class="bulbo" cx="${x}" cy="${y}" r="10" fill="#2b3036" stroke="#4a5361"/></g>`,
+  nevoa: (x, y) => `<g id="ic-mist"><circle cx="${x - 6}" cy="${y + 2}" r="4" fill="#2b3036"/><circle cx="${x + 1}" cy="${y - 5}" r="5" fill="#2b3036"/><circle cx="${x + 7}" cy="${y + 4}" r="4" fill="#2b3036"/></g>`,
+};
+(function montarCampo() {
+  let h = '';
+  SENSORES.forEach((sn, i) => {
+    const y = 76 + 84 * i, yc = y + 36;
+    h += comp('sn-' + sn.id, -600, y, 210, 72, `<circle id="sn-${sn.id}-pt" cx="-402" cy="${y + 13}" r="5" fill="#8e8e8e"/>`);
+    h += `<path id="w-${sn.id}" class="fio dado" d="M-390,${yc} L-82,${yc}"/>` +
+         `<text class="proto" x="-372" y="${yc - 7}">${sn.proto}</text><text class="proto" x="-372" y="${yc + 15}">${sn.conv}</text>` +
+         `<text class="pino" x="-74" y="${yc + 4}">● ${sn.pino}</text>`;
+  });
+  Object.entries(LINHAS).forEach(([k, l], i) => {
+    const y = 614 + 90 * i, cx = -30 + 30 * i, fx = 150 + 30 * i;
+    h += `<path id="m-${k}" class="fio acopla" d="M-399,${y + 28} L-425,${y + 28}"/>`;
+    h += `<path id="e-${k}" class="fio energia" d="M-168,${y + 28} L-194,${y + 28}"/>`;
+    h += `<path id="k-${k}" class="fio dado" d="M${cx},560 L${cx},${y + 20} L-46,${y + 20}"/>`;
+    h += `<path id="f-${k}" class="fio dado" d="M-512,${y + 56} L-512,${y + 72} L${fx},${y + 72} L${fx},562"/>`;
+    h += `<text class="proto" x="-500" y="${y + 68}">${l.col} → ${l.colPino}</text>`;
+    h += `<text class="proto" x="-44" y="${y + 14}">${l.pino}</text>`;
+    h += compBaixo('lc-' + k, -600, y, 175, 56);
+    h += compBaixo('lg-' + k, -399, y, 205, 56, 40) + ICONES[l.icone](-379, y + 28);
+    h += compBaixo('lr-' + k, -168, y, 120, 56);
+  });
+  $('campo').innerHTML = h;
+})();
+const mandou = {};                                     // quem mudou cada relé por último
+
+// o que cada acionador está fazendo e esperando: relé, sensor colateral e o limite da regra
+function acionador(k, no, lim, g, forcadas = []) {
+  const r = RELES[k], ligado = no[r.estado] === 'ON', falha = no[r.check] === 'FALHA';
+  const leitura = { fan: `${num(no.fanSpeed, 0)} rpm`, pump: `${num(no.waterFlow)} L/min`,
+                    lamp: `${num(no.lampCurrent, 1)} A`, mist: `${num(no.mistPressure, 1)} bar` }[k];
+  const t = no.temperature, m = no.soilMoisture, ef = no.outdoorIlluminance, v = no.vaporPressureDeficit;
+  const tank = no.tankWaterVolume, min = lim.irrigationMinTankVolume ?? 100;
+  let classe = ligado ? 'on' : '', estado = ligado ? 'LIGADO' : 'desligado', l3 = '', espera = null;
+  if (k === 'fan') {
+    const on = lim.fanOnTemperature ?? 24, off = lim.fanOffTemperature ?? 22;
+    l3 = ligado ? `desliga ≤ ${num(off, 0)} °C · agora ${num(t)} °C` : `liga ≥ ${num(on, 0)} °C · agora ${num(t)} °C`;
+    if (!ligado && t != null) espera = [`Ventiladores ligam com o ar a ${num(on, 0)} °C`, `agora ${num(t)} °C: faltam ${num(on - t)} °C`];
+  } else if (k === 'pump') {
+    const on = lim.irrigationOnSoilMoisture ?? 30, off = lim.irrigationOffSoilMoisture ?? 45;
+    const prev = g.hoursToIrrigation == null ? '' : g.hoursToIrrigation === 0 ? ' · gêmeo: agora' : ` · gêmeo: em ${num(g.hoursToIrrigation)} h`;
+    if (tank != null && tank < min) {
+      classe = 'bloq'; estado = 'BLOQUEADA';
+      l3 = `caixa ${num(tank, 0)} L < ${num(min, 0)} L: a seco`;
+      espera = [`Bomba bloqueada até a boia repor a caixa`, `caixa ${num(tank, 0)} L; libera com 150 L`, 'bloq'];
+    } else {
+      l3 = ligado ? `desliga ≥ ${num(off, 0)} % · agora ${num(m)} %` : `liga ≤ ${num(on, 0)} % · agora ${num(m)} %`;
+      if (!ligado && m != null) espera = [`Aspersão liga com o solo a ${num(on, 0)} %`, `agora ${num(m)} %: faltam ${num(m - on)} pontos${prev}`];
+    }
+  } else if (k === 'lamp') {
+    const on = (lim.lampOnOutdoorIlluminance ?? 15000) / 1000, off = (lim.lampOffOutdoorIlluminance ?? 20000) / 1000;
+    const fora = ef == null ? null : ef / 1000;
+    if (!ligado && ef != null && ef < 500) {
+      l3 = 'noite: só completam o dia';
+      espera = ['Lâmpadas esperam o dia nascer', 'de noite ficam apagadas (premissa do projeto)'];
+    } else {
+      l3 = ligado ? `apagam ≥ ${num(off, 0)} klx · agora ${num(fora)}` : `acendem ≤ ${num(on, 0)} klx · agora ${num(fora)}`;
+      if (!ligado && fora != null) espera = [`Lâmpadas acendem com o teto a ${num(on, 0)} klx`, `agora ${num(fora)} klx de sol lá fora`];
+    }
+  } else {
+    const on = lim.mistOnVaporPressureDeficit ?? 1.25, off = lim.mistOffVaporPressureDeficit ?? 0.95;
+    l3 = ligado ? `desliga ≤ ${num(off, 2)} · agora ${num(v, 2)} kPa` : `liga ≥ ${num(on, 2)} · agora ${num(v, 2)} kPa`;
+    if (!ligado && v != null) espera = [`Névoa liga com o VPD a ${num(on, 2)} kPa`, `agora ${num(v, 2)} kPa: faltam ${num(on - v, 2)} kPa`];
+  }
+  if (forcadas.includes(k) && !ligado) {             // a carga travada só aparece quando o relé ligar
+    l3 = 'falha forçada: espera o relé';
+    espera = [`${r.rotulo}: falha forçada pela página`, 'a carga está travada; o sensor vai acusar quando o relé ligar', 'bloq'];
+  }
+  let l2 = no[r.check] === 'OK' ? `✓ ${r.sensor} confirma: ${leitura}` : `${r.sensor}: ${leitura}`;
+  if (falha) {
+    classe = 'falha'; estado = 'FALHA';
+    l2 = `✕ ${r.sensor}: ${leitura} · relé ${ligado ? 'ON' : 'OFF'}`;
+    l3 = ligado ? 'relé ligado e a carga parada' : 'relé desligado e a carga ligada';
+    espera = [`${r.rotulo}: relé e sensor não batem`, `${l3} · conferir motor, fusível, fiação`, 'falha'];
+  }
+  return { classe, estado, l2, l3, espera, ligado, falha };
+}
 
 // --- pulsos: uma bolinha que corre por uma sequência de setas -----------------------------------
 const pulsos = $('pulsos');
 const DURACAO = 520;                                   // ms por seta
-function pulso(setas, cor, depois) {
+function pulso(setas, c, depois) {
   const caminhos = setas.map((id) => $(id));
   const g = document.createElementNS(NS, 'g');
   const halo = document.createElementNS(NS, 'circle'), bola = document.createElementNS(NS, 'circle');
-  halo.setAttribute('r', 11); halo.setAttribute('fill', cor); halo.setAttribute('opacity', '.45'); halo.setAttribute('filter', 'url(#brilho)');
-  bola.setAttribute('r', 5.5); bola.setAttribute('fill', cor);
+  halo.setAttribute('r', 11); halo.setAttribute('fill', c); halo.setAttribute('opacity', '.45'); halo.setAttribute('filter', 'url(#brilho)');
+  bola.setAttribute('r', 5.5); bola.setAttribute('fill', c);
   g.append(halo, bola); pulsos.appendChild(g);
   let i = 0, t0 = performance.now();
   (function passo(agora) {
-    const c = caminhos[i], f = Math.min(1, (agora - t0) / DURACAO);
-    const p = c.getPointAtLength(f * c.getTotalLength());
+    const p0 = caminhos[i], f = Math.min(1, (agora - t0) / DURACAO);
+    const p = p0.getPointAtLength(f * p0.getTotalLength());
     for (const n of [halo, bola]) { n.setAttribute('cx', p.x); n.setAttribute('cy', p.y); }
-    c.style.stroke = cor;
+    p0.style.stroke = c;
     if (f < 1) return requestAnimationFrame(passo);
-    setTimeout(() => { c.style.stroke = ''; }, 250);
+    setTimeout(() => { p0.style.stroke = ''; }, 250);
     if (++i < caminhos.length) { t0 = agora; return requestAnimationFrame(passo); }
     g.remove();
     if (depois) depois();
   })(t0);
 }
-function acender(id, cor) {                            // a caixa que recebeu o pulso brilha um instante
-  const r = $(id).querySelector('rect');
-  r.style.stroke = cor; r.style.strokeWidth = '3';
-  setTimeout(() => { r.style.stroke = ''; r.style.strokeWidth = ''; }, 700);
+function acender(id, c) {                              // a caixa que recebeu o pulso brilha um instante
+  const r = $(id).querySelector('rect'), caixa = id.slice(2);
+  r.style.stroke = c; r.style.strokeWidth = '3';
+  setTimeout(() => {                                   // volta à cor do selo de AGORA (não à de antes do brilho)
+    const est = estadoCaixa[caixa];
+    r.style.stroke = !est || est === 'ok' ? '' : SELO[est][0]; r.style.strokeWidth = '';
+  }, 700);
 }
 
 // --- registro de eventos ------------------------------------------------------------------------
-function registrar(cor, titulo, detalhe) {
+function registrar(c, titulo, detalhe) {
   const li = document.createElement('li');
-  li.className = cor;
+  li.className = c;
   li.innerHTML = `${titulo}<small>${new Date().toLocaleTimeString('pt-BR')}${detalhe ? ' · ' + detalhe : ''}</small>`;
   $('eventos').prepend(li);
-  while ($('eventos').children.length > 9) $('eventos').lastChild.remove();
+  while ($('eventos').children.length > 10) $('eventos').lastChild.remove();
+}
+
+// --- saúde dos serviços (api/saude) -------------------------------------------------------------
+let sd = null, sdAnt = null;
+const NOMES = { orion: 'Orion', mongo: 'MongoDB', iota: 'IoT Agent', mqtt: 'Mosquitto', cygnus: 'Cygnus', mysql: 'MySQL',
+                grafana: 'Grafana', gemeo: 'Gêmeo digital', meteo: 'clima-externo', esp32: 'Controle da ESP32 simulada' };
+async function lerSaude() {
+  try {
+    const r = await fetch('api/saude', { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    sdAnt = sd; sd = await r.json();
+    if (sdAnt) for (const [k, s] of Object.entries(sd.servicos || {})) {
+      const a = (sdAnt.servicos || {})[k];
+      if (a && a.ok !== s.ok) registrar(s.ok ? 'verde' : 'vermelho', `${NOMES[k] || k} ${s.ok ? 'voltou a responder' : 'parou de responder'}`,
+                                        s.ok ? `${s.ms} ms` : s.erro);
+    }
+  } catch (erro) { sd = null; }
+}
+const sv = (k) => sd && sd.servicos ? sd.servicos[k] : null;     // null = ainda não sabemos
+const sub = (d) => (sd && sd.subscricoes || []).find((s) => s.descricao === d);
+function resposta(k) { const s = sv(k); return !s ? 'sondando…' : s.ok ? `responde (${s.ms} ms)` : 'não responde'; }
+function subEstado(s) {                                // uma subscrição: ok, falhou, ou ainda nada
+  if (!s) return 'espera';
+  if (s.status !== 'active') return 'fora';
+  if (s.falha && (!s.sucesso || Date.parse(s.falha) > Date.parse(s.sucesso))) return 'falha';
+  return s.sucesso ? 'ok' : 'espera';
 }
 
 // --- a cada leitura: atualiza as caixas e solta os pulsos do que mudou ---------------------------
-const RELES = { fan: ['fanState', 'Ventiladores', 'fanOn'], pump: ['pumpState', 'Bomba', 'pumpOn'],
-                lamp: ['lampState', 'Lâmpadas', 'lampOn'], mist: ['mistState', 'Nebulização', 'mistOn'] };
 let ant = null, acelerado = false, ultimoComando = { nome: null, quando: 0 }, ultimaLeituraPulso = 0;
 
 function aplicar(e) {
   const no = e.no || {}, g = e.gemeo || {}, cl = e.clima || {}, lim = e.estufa || {}, sim = e.simulacao;
-  // caixas
-  texto('v-dht', `DHT22 (ar): ${num(no.temperature)} °C · UR ${num((no.relativeHumidity || 0) * 100, 0)} %`);
-  texto('v-solo', `Solo capacitivo: ${num(no.soilMoisture)} %`);
-  texto('v-bh', `BH1750 dentro: ${num((no.illuminance || 0) / 1000)} klx`);
-  texto('v-teto', `BH1750 teto: ${num((no.outdoorIlluminance || 0) / 1000)} klx`);
-  texto('v-caixa', `Ultrassom (caixa): ${num(no.tankWaterVolume, 0)} L`);
-  texto('v-vazao', `Vazão (bomba): ${num(no.waterFlow)} L/min`);
-  texto('v-sens-hora', `última medida ${idade(no.TimeInstant)}`);
+  const esperas = [];
+
+  // a ESP32: publica no ritmo esperado?
+  const passo = sim && sim.medida_s ? sim.medida_s : 5;
+  const idadeNo = segundos(no.TimeInstant);
+  let esp = 'ok', espRot = null, espTxt;
+  if (sim && sim.religando) { esp = 'espera'; espRot = 'religando'; espTxt = 'trocando de modo: muda por uns segundos'; }
+  else if (idadeNo == null) { esp = 'espera'; espTxt = 'esperando a primeira medida'; }
+  else if (idadeNo <= 3 * passo + 5) espTxt = `publicou há ${tempo(idadeNo)} · a cada ${num(passo, passo < 1 ? 2 : 0)} s`;
+  else if (idadeNo <= 60) { esp = 'atraso'; espTxt = `última medida há ${tempo(idadeNo)} (normal: ${num(passo, 0)} s)`; }
+  else { esp = 'fora'; espRot = 'muda'; espTxt = `muda há ${tempo(idadeNo)}`; }
+  const fresca = esp === 'ok';
+  if (sim && sim.religando) esperas.push(['ESP32 religando (troca de modo)', 'a placa volta a publicar em segundos']);
+  else if (fresca) esperas.push([`Próxima medida da ESP32 em ~${tempo(Math.max(0, passo - idadeNo))}`, `uma a cada ${num(passo, passo < 1 ? 2 : 0)} s de verdade`]);
+
+  // sensores: cada um com o valor, o atributo e um ponto (verde: leitura recente)
+  for (const sn of SENSORES) {
+    const v = sn.tem(no);
+    texto(`sn-${sn.id}-1`, sn.nome);
+    texto(`sn-${sn.id}-2`, sn.papel);
+    texto(`sn-${sn.id}-3`, sn.val(no));
+    texto(`sn-${sn.id}-4`, sn.attr);
+    $(`sn-${sn.id}-pt`).setAttribute('fill', v == null ? COR.cinza : fresca ? COR.verde : COR.laranja);
+  }
+  selo('sens', esp === 'ok' ? 'ok' : esp, esp === 'ok' ? `lidos ${idade(no.TimeInstant)}` : esp === 'fora' ? 'sem leitura' : null);
+
+  // ESP32: o que ela faz a cada medida
+  texto('v-esp-modo', sim ? `simulada · modo ${sim.modo} · ${num(sim.aceleracao, 0)}x`
+                          : 'física da estufa + regras na borda');
+  texto('v-esp-pub', espTxt);
+  texto('p-2', `2 calcula o VPD (Tetens): ${num(no.vaporPressureDeficit, 2)} kPa`);
+  texto('p-3', `3 converte a caixa em litros: ${num(no.tankWaterVolume, 0)} L`);
   if (lim.fanOnTemperature != null) {
     texto('v-reg1', `ventiladores ≥ ${lim.fanOnTemperature} °C, desliga ≤ ${lim.fanOffTemperature} °C`);
-    texto('v-reg2', `bomba < ${lim.irrigationOnSoilMoisture} % · ≥ ${lim.irrigationOffSoilMoisture} % · caixa ≥ ${lim.irrigationMinTankVolume} L`);
-    texto('v-reg3', `lâmpadas < ${num(lim.lampOnOutdoorIlluminance / 1000, 0)} klx, apagam > ${num(lim.lampOffOutdoorIlluminance / 1000, 0)} klx`);
+    texto('v-reg2', `bomba ≤ ${lim.irrigationOnSoilMoisture} % · ≥ ${lim.irrigationOffSoilMoisture} % · caixa ≥ ${lim.irrigationMinTankVolume} L`);
+    texto('v-reg3', `lâmpadas ≤ ${num(lim.lampOnOutdoorIlluminance / 1000, 0)} klx, apagam ≥ ${num(lim.lampOffOutdoorIlluminance / 1000, 0)} klx`);
     texto('v-reg4', `névoa VPD ≥ ${num(lim.mistOnVaporPressureDeficit, 2)}, desliga ≤ ${num(lim.mistOffVaporPressureDeficit, 2)} kPa`);
   }
-  texto('v-esp-modo', sim ? `simulada · ${sim.modo} · ${num(sim.aceleracao, 0)}x · dia em ${Math.round(sim.dia_s)} s`
-                          : 'física da estufa + regras na borda');
-  for (const [k, [atr]] of Object.entries(RELES)) $('r-' + k).classList.toggle('on', no[atr] === 'ON');
+
+  // acionadores: relé → carga → colateral → de volta à ESP32
+  const forcadas = sim && sim.falhas && sim.falhas.length ? sim.falhas : [];
+  let falhas = 0, ligados = 0;
+  for (const k of Object.keys(RELES)) {
+    const r = RELES[k], l = LINHAS[k], a = acionador(k, no, lim, g, forcadas);
+    const real = a.falha ? !a.ligado : a.ligado;       // o que a carga faz de fato (o colateral diz)
+    // relé
+    $('lr-' + k).setAttribute('class', `comp ${a.ligado ? 'on' : ''}`);
+    texto(`lr-${k}-1`, `${l.rele} · ${l.pino}`);
+    texto(`lr-${k}-3`, a.ligado ? 'ON' : 'OFF');
+    texto(`lr-${k}-4`, mandou[k] || (no[r.estado] ? 'regra local' : 'sem dados'));
+    $('e-' + k).classList.toggle('on', a.ligado);      // energia passando pelo contato
+    // carga
+    $('lg-' + k).setAttribute('class', `comp ${a.classe === 'falha' ? 'falha' : a.classe === 'bloq' ? 'bloq' : real ? 'on' : ''}`);
+    texto(`lg-${k}-1`, `${l.carga} · ${num(no[r.pot], 0)} W`);
+    texto(`lg-${k}-3`, a.falha ? (a.ligado ? 'PARADA' : 'LIGADA sem relé') : a.classe === 'bloq' ? 'BLOQUEADA'
+      : real ? { fan: 'girando', pump: 'bombeando', lamp: 'acesas', mist: 'nebulizando' }[k] : 'parada');
+    texto(`lg-${k}-4`, a.l3);
+    $('m-' + k).classList.toggle('on', real);
+    const ic = $('ic-' + k);
+    if (k === 'fan') { ic.querySelector('.pas').classList.toggle('gira', real); ic.querySelectorAll('ellipse').forEach((x) => x.setAttribute('fill', real ? COR.verde : '#8e8e8e')); }
+    if (k === 'pump') { ic.querySelector('path').setAttribute('fill', real ? '#3ea8ff' : '#2b3036'); ic.classList.toggle('pulsa', real); }
+    if (k === 'lamp') { ic.querySelector('.bulbo').setAttribute('fill', real ? '#fff3b0' : '#2b3036'); ic.querySelector('.halo').setAttribute('opacity', real ? '.9' : '0'); }
+    if (k === 'mist') { ic.querySelectorAll('circle').forEach((x) => x.setAttribute('fill', real ? '#bfe9e5' : '#2b3036')); ic.classList.toggle('pulsa', real); }
+    // colateral
+    const v = l.colNum(no), acima = v != null && v > l.limiar;
+    // colateral confere com o relé: verde (cheio se a carga está funcionando, só a borda se os dois estão desligados)
+    const confere = no[r.check] === 'OK';
+    $('lc-' + k).setAttribute('class', `comp ${a.falha ? 'falha' : confere ? (acima ? 'on' : 'ok') : ''}`);
+    $(`lc-${k}-4`).classList.add('conf');
+    texto(`lc-${k}-1`, l.col);
+    texto(`lc-${k}-3`, l.colVal(no));
+    texto(`lc-${k}-4`, no[r.check] == null ? `${l.mede} · sem conferência`
+      : a.falha ? `✕ não bate com relé ${a.ligado ? 'ON' : 'OFF'}` : `✓ OK · relé ${a.ligado ? 'ON' : 'OFF'} · > ${num(l.limiar, l.limiar < 1 ? 1 : 0)} ${l.uni}`);
+    if (a.falha) falhas++;
+    if (a.ligado && !a.falha) ligados++;
+    if (a.espera) esperas.push(a.espera);
+  }
+  const conferidos = Object.values(RELES).filter((r) => no[r.check] != null).length;
+  texto('v-esp-conf', conferidos ? `${conferidos - falhas} de ${conferidos} batem${falhas ? ' · FALHA' : ''}` : 'sem dados (ESP32 antiga)');
+  cor('v-esp-conf', falhas ? COR.vermelho : conferidos ? COR.verde : '');
+  texto('v-esp-falhas', forcadas.length ? `falha forçada pela página: ${forcadas.join(', ')}` : '');
+  selo('esp', falhas ? 'falha' : esp, falhas ? `FALHA em ${falhas}` : espRot);
+  selo('atu', falhas ? 'falha' : !no.TimeInstant ? 'espera' : ligados ? 'ok' : 'ocioso',
+       falhas ? `${falhas} sem confirmação` : ligados ? `${ligados} ligado${ligados > 1 ? 's' : ''}` : 'todos desligados');
+
+  // a mensagem MQTT, montada de volta a partir do Orion (as mesmas chaves curtas do provisionamento)
+  const q = (x) => x == null ? 'null' : `"${x}"`;
+  const n = (x, d) => x == null ? 'null' : (+x).toFixed(d);
+  texto('js-1', `{"t": ${n(no.temperature, 1)}, "h": ${n(no.relativeHumidity, 2)}, "v": ${n(no.vaporPressureDeficit, 2)},`);
+  texto('js-2', ` "m": ${n(no.soilMoisture, 1)}, "l": ${n(no.illuminance, 0)}, "e": ${n(no.outdoorIlluminance, 0)},`);
+  texto('js-3', ` "a": ${n(no.tankWaterVolume, 1)}, "q": ${n(no.waterFlow, 1)},`);
+  texto('js-4', ` "f": ${q(no.fanState)}, "p": ${q(no.pumpState)},`);
+  texto('js-5', ` "i": ${q(no.lampState)}, "n": ${q(no.mistState)},`);
+  texto('js-6', ` "r": ${n(no.fanSpeed, 0)}, "c": ${n(no.lampCurrent, 2)}, "k": ${n(no.mistPressure, 2)},`);
+  texto('js-7', ` "fc": ${q(no.fanCheck)}, "pc": ${q(no.pumpCheck)},`);
+  texto('js-8', ` "ic": ${q(no.lampCheck)}, "nc": ${q(no.mistCheck)}}`);
+  texto('js-9', no.TimeInstant ? `chegou ao Orion às ${new Date(no.TimeInstant).toLocaleTimeString('pt-BR')}` : '');
+  selo('json', fresca ? 'ok' : esp, fresca ? `há ${tempo(idadeNo)}` : null);
+
+  // Mosquitto, IoT Agent, MongoDB, Orion
+  const viaSonda = (k, dadosOk) => { const s = sv(k); return !s ? 'espera' : !s.ok ? 'fora' : dadosOk ? 'ok' : 'espera'; };
+  texto('v-mqtt', `TCP 1883 ${resposta('mqtt')}`);
+  selo('mqtt', viaSonda('mqtt', fresca));
+  texto('v-iota', `/iot/about ${resposta('iota')}`);
+  selo('iota', viaSonda('iota', fresca));
+  texto('v-mongo', `TCP 27017 ${resposta('mongo')}`);
+  selo('mongo', viaSonda('mongo', true));
   texto('v-o-dev2', `${no.temperature != null ? num(no.temperature) + ' °C · ' : ''}atualizado ${idade(no.TimeInstant)}`);
-  texto('v-o-clima', `WeatherObserved:FEI · ${idade(cl.dateObserved)}`);
-  texto('v-o-gemeo', `${(g.id || 'DigitalTwin').replace('urn:ngsi-ld:', '')}`);
+  texto('v-o-clima', `${num(cl.temperature)} °C · observado ${idade(cl.dateObserved)}`);
   texto('v-o-gemeo2', `atualizado ${idade(g.TimeInstant)}`);
+  const subs = sd ? sd.subscricoes || [] : [];
+  const ativas = subs.filter((s) => s.status === 'active').length;
+  texto('v-o-subs', sd ? `subscrições: ${ativas} de ${subs.length} ativas` : 'subscrições: —');
+  texto('v-o-subs2', sd ? `${subs.reduce((t, s) => t + (s.enviadas || 0), 0).toLocaleString('pt-BR')} notificações · ${subs.reduce((t, s) => t + (s.falhas || 0), 0)} falhas` : '');
+  selo('orion', viaSonda('orion', !!e.no));
+
+  // Cygnus e MySQL: a subscrição do histórico diz se as notificações estão sendo entregues
+  const sh = sub('Historico da estufa para o Cygnus'), sg = sub('Gemeo digital para o Cygnus'), sc = sub('Clima externo para o Cygnus');
+  const linhaSub = (s, nome) => s ? `${nome}: ${(s.enviadas || 0).toLocaleString('pt-BR')} · última ${idade(s.sucesso)}` : `${nome}: sem subscrição`;
+  texto('v-cyg1', linhaSub(sh, 'medidas'));
+  texto('v-cyg2', linhaSub(sg, 'gêmeo'));
+  texto('v-cyg3', linhaSub(sc, 'clima'));
+  const cygSub = subEstado(sh);
+  texto('v-cyg4', !sh ? 'rode estufa/configurar.py para criar as subscrições'
+                  : cygSub === 'falha' ? `a última notificação FALHOU (${idade(sh.falha)})` : `porta 5080 ${resposta('cygnus')}`);
+  const cygS = sv('cygnus');
+  selo('cygnus', !cygS ? 'espera' : !cygS.ok ? 'fora' : cygSub === 'ok' ? (segundos(sh.sucesso) < 3 * passo + 30 ? 'ok' : 'atraso') : cygSub);
+  texto('l-sub-cyg', sh ? `${(sh.enviadas || 0).toLocaleString('pt-BR')} enviadas` : '');
+  $('s-orion-cygnus').classList.toggle('parada', cygSub === 'falha' || cygSub === 'fora');
+  texto('v-mysql', `TCP 3306 ${resposta('mysql')}`);
+  selo('mysql', viaSonda('mysql', cygSub === 'ok'));
+  texto('v-graf', `/api/health ${resposta('grafana')} · atualiza a cada 10 s`);
+  selo('grafana', viaSonda('grafana', true));
+
+  // gêmeo
+  const sgm = sub('Gemeo digital: medidas da ESP32');
+  const gemS = sv('gemeo'), idadeG = segundos(g.TimeInstant);
+  const comanda = String(g.twinMode || '').startsWith('gemeo');
+  texto('v-g-modo', g.twinMode ? (comanda ? 'observa e COMANDA a ESP32 pelo Orion' : 'só observa (sombra): não manda comandos') : '—');
   texto('v-g-prev', `Daqui a 1 h: ${num(g.temperatureForecast1h)} ± ${num(g.temperatureForecast1hUncertainty)} °C · solo ${num(g.soilMoistureForecast1h)} %`);
   texto('v-g-erro', `Erro da previsão de 1 h: ${num(g.forecastMae1h, 2)} °C (médio)`);
   texto('v-g-irr', g.hoursToIrrigation == null ? 'Próxima irrigação: nenhuma em 24 h' : `Próxima irrigação: em ${num(g.hoursToIrrigation)} h`);
   texto('v-g-cmd', `Comandos: ${num(g.commandsConfirmed || 0, 0)} confirmados · ${num(g.commandsUnconfirmed || 0, 0)} sem confirmação`);
+  const anomalia = g.anomaly && g.anomaly !== 'nenhuma';
+  texto('v-g-anom', `Anomalia: ${g.anomaly || '—'}`.slice(0, 40));
+  cor('v-g-anom', anomalia ? COR.laranja : '');
   const dec = String(g.lastDecision || '—');
-  texto('v-g-dec', dec.length > 44 ? dec.slice(0, 44) + '…' : dec);
-  texto('v-g-dec2', dec.length > 44 ? dec.slice(44, 90) + (dec.length > 90 ? '…' : '') : '');
+  texto('v-g-dec', dec.length > 42 ? dec.slice(0, 42) + '…' : dec);
+  texto('v-g-dec2', dec.length > 42 ? dec.slice(42, 86) + (dec.length > 86 ? '…' : '') : '');
+  texto('v-g-rec', sgm ? `recebeu ${(sgm.enviadas || 0).toLocaleString('pt-BR')} medidas · última ${idade(sgm.sucesso)}` : 'sem a subscrição das medidas');
+  selo('gemeo', !gemS ? 'espera' : !gemS.ok ? 'fora' : idadeG == null ? 'espera' : idadeG <= 3 * passo + 10 ? 'ok' : 'atraso');
+  if (g.hoursToIrrigation != null && g.hoursToIrrigation > 0) {
+    esperas.push([`Gêmeo prevê a próxima irrigação em ${num(g.hoursToIrrigation)} h`,
+                  g.nextIrrigationWater != null ? `${num(g.nextIrrigationWater, 0)} L; a caixa vai a ${num(g.tankAfterNextIrrigation, 0)} L` : '']);
+  }
+  if (anomalia) esperas.push([`Gêmeo acusa anomalia: ${g.anomaly}`, 'medida longe do que o modelo esperava', 'bloq']);
+
+  // clima
+  const idadeC = segundos(cl.dateObserved);
   texto('v-clima', `${num(cl.temperature)} °C · UR ${num((cl.relativeHumidity || 0) * 100, 0)} %`);
-  texto('v-clima2', `${cl.source || 'sem leitura'} · ${idade(cl.dateObserved)}`);
+  texto('v-clima2', `${cl.source || 'sem leitura'} · observado às ${hora(cl.dateObserved)}`);
+  const proxima = cl.dateObserved ? Date.parse(cl.dateObserved) + 15 * 60000 : null;
+  texto('v-clima3', proxima ? (proxima > Date.now() ? `próxima observação às ${hora(new Date(proxima).toISOString())}`
+                                                    : 'nova observação a qualquer momento') : '');
+  selo('grav', idadeC == null ? 'espera' : idadeC < 35 * 60 ? 'ok' : 'atraso');
+  if (proxima) esperas.push([`Próximo clima de fora ${proxima > Date.now() ? `às ${hora(new Date(proxima).toISOString())}` : 'a qualquer momento'}`,
+                             'open-meteo atualiza a cada 15 min; o gravador copia para o Orion']);
+  texto('v-meteo', `/health ${resposta('meteo')}`);
+  selo('meteo', viaSonda('meteo', true));
+
+  // controle da simulação
+  const simS = sv('esp32');
+  texto('v-sim1', sim ? `modo ${sim.modo} · ${num(sim.aceleracao, 0)}x` : 'placa real: sem controle');
+  texto('v-sim2', sim ? `partida às ${num(sim.hora_partida, 0)} h · ${idade(sim.partida)}` : '');
+  texto('v-sim3', forcadas.length ? `falha forçada: ${forcadas.join(', ')}` : 'nenhuma falha forçada');
+  cor('v-sim3', forcadas.length ? COR.vermelho : '');
+  selo('sim', !simS ? 'espera' : !simS.ok ? (sim ? 'fora' : 'ocioso') : sim && sim.religando ? 'espera' : 'ok',
+       !simS || simS.ok ? null : sim ? null : 'sem simulação');
+
+  // página
   texto('v-pag', `leu o Orion agora (${new Date().toLocaleTimeString('pt-BR')})`);
-  texto('v-pag2', acelerado ? 'tempo acelerado: lendo a cada 0,5 s' : 'lendo a cada 2 s');
+  texto('v-pag2', `${acelerado ? 'tempo acelerado: lendo a cada 0,5 s' : 'lendo a cada 2 s'} · saúde a cada 5 s`);
+  selo('pagina', 'ok');
+
+  // o caminho de uma medida, passo a passo
+  const etapa = (id, st, t) => {
+    const m = { ok: ['✓', COR.verde], espera: ['…', COR.amarelo], atraso: ['!', COR.laranja], fora: ['✕', COR.vermelho], falha: ['✕', COR.vermelho] }[st] || ['…', COR.amarelo];
+    $(id).innerHTML = `<tspan fill="${m[1]}" font-weight="700">${m[0]}</tspan> ${escapar(t)}`;
+    return st;
+  };
+  const etapas = [
+    etapa('pl-1', esp === 'ok' ? 'ok' : esp, `1 sensores lidos ${idade(no.TimeInstant)}`),
+    etapa('pl-2', esp === 'ok' ? 'ok' : esp, `2 ESP32 publicou no MQTT`),
+    etapa('pl-3', estadoCaixa.mqtt, '3 Mosquitto repassou'),
+    etapa('pl-4', estadoCaixa.iota, '4 IoT Agent traduziu'),
+    etapa('pl-5', fresca && estadoCaixa.orion === 'ok' ? 'ok' : estadoCaixa.orion === 'fora' ? 'fora' : 'espera', '5 Orion atualizou o Device'),
+    etapa('pl-6', estadoCaixa.cygnus, `6 Cygnus gravou ${sh ? idade(sh.sucesso) : ''}`),
+    etapa('pl-7', estadoCaixa.mysql === 'ok' && estadoCaixa.grafana === 'ok' ? 'ok' : estadoCaixa.grafana === 'fora' ? 'fora' : 'espera', '7 MySQL → Grafana'),
+    etapa('pl-8', estadoCaixa.gemeo, `8 gêmeo recebeu ${sgm ? idade(sgm.sucesso) : ''}`),
+  ];
+  const quebrada = etapas.findIndex((s) => s !== 'ok');
+  texto('pl-resumo', quebrada < 0 ? 'a medida percorre o caminho todo: do sensor ao Grafana e ao gêmeo'
+                     : `o caminho para na etapa ${quebrada + 1}: ${etapas[quebrada] === 'fora' ? 'serviço fora do ar' : 'esperando dados'}`);
+  cor('pl-resumo', quebrada < 0 ? COR.verde : etapas[quebrada] === 'fora' ? COR.vermelho : COR.amarelo);
+  selo('fluxo', quebrada < 0 ? 'ok' : etapas[quebrada] === 'fora' || etapas[quebrada] === 'falha' ? 'fora' : 'espera',
+       quebrada < 0 ? 'completo' : `parado na ${quebrada + 1}`);
+
+  // resumo e esperas
+  const conta = { ok: 0, espera: 0, ocioso: 0, atraso: 0, fora: 0, falha: 0 };
+  for (const [k, s] of Object.entries(estadoCaixa)) if (k !== 'fluxo') conta[s]++;
+  $('resumo').innerHTML = [['ok', 'funcionando'], ['espera', 'aguardando'], ['ocioso', 'ociosos'], ['atraso', 'atrasados'],
+                           ['fora', 'fora do ar'], ['falha', 'em FALHA']]
+    .filter(([k]) => conta[k] || k === 'ok' || k === 'fora')
+    .map(([k, n]) => `<span style="color:${SELO[k][0]}">${conta[k]} ${n}</span>`).join('');
   texto('agora', `ESP32: ${num(no.temperature)} °C, solo ${num(no.soilMoisture)} %, caixa ${num(no.tankWaterVolume, 0)} L · ` +
                  `gêmeo prevê ${num(g.temperatureForecast1h)} °C daqui a 1 h`);
+  esperas.sort((a, b) => (b[2] === 'falha') - (a[2] === 'falha'));
+  $('esperas').innerHTML = esperas.length ? esperas.map(([t, d, c]) =>
+    `<li class="${c || ''}">${escapar(t)}${d ? `<small>${escapar(d)}</small>` : ''}</li>`).join('') : '<li>nada pendente</li>';
 
   // o que mudou desde a leitura anterior
-  if (!ant) { ant = e; registrar('cinza', 'Diagrama ligado: lendo o Orion pelo servidor da página', 'os próximos pulsos são os dados reais'); return; }
+  if (!ant) { ant = e; registrar('cinza', 'Diagrama ligado: lendo o Orion e a saúde dos serviços', 'os próximos pulsos são os dados reais'); return; }
   const a = ant.no || {}, ga = ant.gemeo || {}, ca = ant.clima || {};
   if (Date.now() - ultimaLeituraPulso > 1900) { ultimaLeituraPulso = Date.now(); pulso(['s-orion-pagina'], COR.cinza); }
   if (no.TimeInstant && no.TimeInstant !== a.TimeInstant) {
     acelerado = Date.parse(no.TimeInstant) - Date.parse(a.TimeInstant || 0) < 4000;
-    pulso(['s-sens-esp', 's-esp-mqtt', 's-mqtt-iota', 's-iota-orion'], COR.azul, () => {
-      acender('c-orion', COR.azul);
-      pulso(['s-orion-cygnus', 's-cygnus-mysql', 's-mysql-grafana'], COR.azul);
-      pulso(['s-orion-gemeo'], COR.azul, () => acender('c-gemeo', COR.azul));
-    });
+    // 1. cada sensor manda o sinal pelo seu fio; cada colateral, pelo dele (vermelho se não bate)
+    for (const sn of SENSORES) pulso([`w-${sn.id}`], COR.azul);
+    for (const k of Object.keys(LINHAS)) pulso([`f-${k}`], no[RELES[k].check] === 'FALHA' ? COR.vermelho : COR.verde);
+    // 2. a placa trabalha: os passos acendem um a um; 3. o JSON sobe pelo MQTT até o Orion e além
+    const ritmo = acelerado ? 60 : 230;
+    [1, 2, 3, 4, 5, 6].forEach((i) => setTimeout(() => {
+      $('p-' + i).classList.add('ativo'); setTimeout(() => $('p-' + i).classList.remove('ativo'), ritmo * 2);
+    }, DURACAO + i * ritmo));
+    setTimeout(() => {
+      acender('c-json', COR.azul);
+      pulso(['s-esp-mqtt', 's-mqtt-iota', 's-iota-orion'], COR.azul, () => {
+        acender('c-orion', COR.azul);
+        pulso(['s-orion-mongo'], COR.azul);
+        pulso(['s-orion-cygnus', 's-cygnus-mysql', 's-mysql-grafana'], COR.azul);
+        pulso(['s-orion-gemeo'], COR.azul, () => acender('c-gemeo', COR.azul));
+      });
+    }, DURACAO + 7 * ritmo);
   }
   if (g.TimeInstant && g.TimeInstant !== ga.TimeInstant && (g.decisionsCount || 0) === (ga.decisionsCount || 0)) {
     pulso(['s-gemeo-orion'], COR.verde);
@@ -350,20 +873,30 @@ function aplicar(e) {
   if ((g.decisionsCount || 0) > (ga.decisionsCount || 0)) {           // o gêmeo mandou um comando
     const nome = (String(g.lastDecision).match(/^(\w+)/) || [, 'comando'])[1];
     ultimoComando = { nome, quando: Date.now() };
-    pulso(['s-gemeo-orion', 's-orion-iota', 's-iota-mqtt', 's-mqtt-esp'], COR.laranja, () => acender('c-esp', COR.laranja));
-    registrar('laranja', `Gêmeo mandou <b>${nome}</b> pelo Orion`, `${String(g.lastDecision).replace(/^\w+:\s*/, '')} → IoT Agent → MQTT → ESP32`);
+    pulso(['s-gemeo-orion', 's-orion-iota', 's-iota-mqtt', 's-mqtt-esp'], COR.laranja, () => {
+      acender('c-esp', COR.laranja);
+      $('p-7').classList.add('ativo'); setTimeout(() => $('p-7').classList.remove('ativo'), 900);
+    });
+    registrar('laranja', `Gêmeo mandou <b>${escapar(nome)}</b> pelo Orion`, `${escapar(String(g.lastDecision).replace(/^\w+:\s*/, ''))} → IoT Agent → MQTT → ESP32`);
   }
   if ((g.commandsConfirmed || 0) > (ga.commandsConfirmed || 0)) {
     registrar('verde', 'Comando confirmado', 'o estado do relé informado pela ESP32 mudou (Aula 6)');
   }
-  for (const [k, [atr, rotulo, cmd]] of Object.entries(RELES)) {
+  for (const [k, r] of Object.entries(RELES)) {
+    const atr = r.estado;
     if (no[atr] && a[atr] && no[atr] !== a[atr]) {
-      const chip = $('r-' + k);
-      chip.classList.add('pisca'); setTimeout(() => chip.classList.remove('pisca'), 900);
-      const doGemeo = no[atr] === 'ON' && ultimoComando.nome === cmd && Date.now() - ultimoComando.quando < 15000;
-      pulso(['s-esp-atu'], doGemeo ? COR.laranja : COR.azul);
-      registrar(doGemeo ? 'laranja' : 'azul', `${rotulo} ${no[atr] === 'ON' ? (k === 'lamp' ? 'acesas' : k === 'pump' || k === 'mist' ? 'ligada' : 'ligados') : (k === 'lamp' ? 'apagadas' : k === 'pump' || k === 'mist' ? 'desligada' : 'desligados')}`,
-                doGemeo ? 'pelo comando do gêmeo' : 'pela regra local da ESP32 (na borda)');
+      const doGemeo = no[atr] === 'ON' && ultimoComando.nome === r.cmd && Date.now() - ultimoComando.quando < 15000;
+      mandou[k] = `${doGemeo ? 'gêmeo (comando)' : 'regra local'} · ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+      texto(`lr-${k}-4`, mandou[k]);
+      for (const id of ['lr-', 'lg-']) { const c = $(id + k); c.classList.add('pisca'); setTimeout(() => c.classList.remove('pisca'), 1200); }
+      // a ESP32 energiza (ou solta) a bobina do relé; o contato liga (ou corta) a carga
+      pulso([`k-${k}`], doGemeo ? COR.laranja : COR.azul, () => pulso([`e-${k}`], no[atr] === 'ON' ? COR.amarelo : COR.cinza));
+      registrar(doGemeo ? 'laranja' : 'azul', `${r.rotulo}: relé ${no[atr]}`, doGemeo ? 'pelo comando do gêmeo' : 'pela regra local da ESP32 (na borda)');
+    }
+    if (no[r.check] && a[r.check] && no[r.check] !== a[r.check]) {
+      registrar(no[r.check] === 'FALHA' ? 'vermelho' : 'verde',
+                no[r.check] === 'FALHA' ? `${r.rotulo}: relé e ${r.sensor} NÃO batem` : `${r.rotulo}: relé e ${r.sensor} voltaram a bater`,
+                no[r.check] === 'FALHA' ? `relé ${no[atr]}, sensor ${acionador(k, no, lim, g).l2.replace(/^✕ /, '')}` : 'conferência OK');
     }
   }
   if (cl.dateObserved && cl.dateObserved !== ca.dateObserved) {
@@ -382,8 +915,54 @@ async function ler() {
     aplicar(e);
   } catch (erro) {
     texto('status', ` · sem resposta do Orion (${erro.message})`);
+    selo('orion', 'fora'); selo('pagina', 'espera', 'sem o Orion');
   }
 }
+// --- zoom e arraste: o viewBox muda; os pulsos usam as mesmas coordenadas -------------------------
+const tela = $('diagrama');
+const VISTAS = { tudo: [-630, 0, 2030, 995], sensores: [-620, 30, 960, 470], placa: [-420, 30, 720, 353],
+                 atuadores: [-620, 560, 960, 470], plataforma: [300, 20, 1100, 539] };
+let vb = VISTAS.tudo.slice(), animacao = null;
+function mostrarVB() { tela.setAttribute('viewBox', vb.map((x) => x.toFixed(1)).join(' ')); }
+function irPara(alvo) {
+  cancelAnimationFrame(animacao);
+  const de = vb.slice(), t0 = performance.now();
+  (function passo(agora) {
+    const f = Math.min(1, (agora - t0) / 450), e = 1 - Math.pow(1 - f, 3);
+    vb = de.map((x, i) => x + (alvo[i] - x) * e); mostrarVB();
+    if (f < 1) animacao = requestAnimationFrame(passo);
+  })(t0);
+}
+function zoomEm(fator, px, py) {
+  const w = Math.min(VISTAS.tudo[2] * 1.3, Math.max(180, vb[2] / fator)), k = w / vb[2];
+  if (px == null) { px = vb[0] + vb[2] / 2; py = vb[1] + vb[3] / 2; }
+  vb = [px - (px - vb[0]) * k, py - (py - vb[1]) * k, w, vb[3] * k]; mostrarVB();
+}
+function pontoSvg(ev) {
+  const r = tela.getBoundingClientRect();
+  return [vb[0] + (ev.clientX - r.left) / r.width * vb[2], vb[1] + (ev.clientY - r.top) / r.height * vb[3]];
+}
+tela.addEventListener('wheel', (ev) => {
+  ev.preventDefault(); cancelAnimationFrame(animacao);
+  const [px, py] = pontoSvg(ev); zoomEm(Math.exp(-ev.deltaY * 0.0015), px, py);
+}, { passive: false });
+let arrasto = null;
+tela.addEventListener('pointerdown', (ev) => { arrasto = { x: ev.clientX, y: ev.clientY, vb: vb.slice(), moveu: false }; });
+window.addEventListener('pointermove', (ev) => {
+  if (!arrasto) return;
+  const r = tela.getBoundingClientRect(), dx = ev.clientX - arrasto.x, dy = ev.clientY - arrasto.y;
+  if (!arrasto.moveu && Math.hypot(dx, dy) < 4) return;
+  arrasto.moveu = true; tela.classList.add('arrastando'); cancelAnimationFrame(animacao);
+  vb = [arrasto.vb[0] - dx / r.width * vb[2], arrasto.vb[1] - dy / r.height * vb[3], vb[2], vb[3]]; mostrarVB();
+});
+window.addEventListener('pointerup', () => { if (arrasto && arrasto.moveu) setTimeout(() => {}, 0); tela.classList.remove('arrastando'); arrasto = arrasto && arrasto.moveu ? { moveu: true, fim: true } : null; setTimeout(() => { arrasto = null; }, 0); });
+tela.addEventListener('click', (ev) => { if (arrasto && arrasto.fim) ev.preventDefault(); }, true);   // arrastar não abre o Grafana
+tela.addEventListener('dblclick', () => irPara(VISTAS.tudo));
+document.querySelectorAll('#zoom button').forEach((b) => b.addEventListener('click', () => {
+  if (b.dataset.vista) irPara(VISTAS[b.dataset.vista]); else zoomEm(+b.dataset.z);
+}));
+
+(async function saudeCiclo() { await lerSaude(); setTimeout(saudeCiclo, 5000); })();
 (async function ciclo() { await ler(); setTimeout(ciclo, acelerado ? 500 : 2000); })();
 
 $('link-painel').href = $('a-grafana').href = location.host.includes('-3003.')

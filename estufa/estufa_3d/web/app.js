@@ -346,16 +346,23 @@ const led = malha(new THREE.SphereGeometry(0.022, 12, 8),
 const Y_LED = 2.1;
 const alturaTelhado = (z) => H_PAREDE + (1 - Math.abs(z) / (L / 2)) * (H_CUMEEIRA - H_PAREDE);
 const luzesLed = [];
+const feixesLed = [];
+mat.feixeLed = new THREE.MeshBasicMaterial({ color: 0xffe7a8, transparent: true, opacity: 0,
+                                            depthWrite: false, blending: THREE.AdditiveBlending });
 for (const z of CAMAS) {
   malha(new THREE.BoxGeometry(COMP - 0.6, 0.05, 0.12), mat.ledCorpo, CX, Y_LED, z);
   malha(new THREE.BoxGeometry(COMP - 0.7, 0.012, 0.08), mat.led, CX, Y_LED - 0.031, z, { sombra: false });
   for (const x of [-2, 0, 2]) cano(v(x + CX, Y_LED, z), v(x + CX, alturaTelhado(z), z), 0.004, mat.metal);
   for (const x of [-2.1, 2.5]) {
-    const p = new THREE.PointLight(0xfff1dc, 0, 5.5, 1.6);
+    const p = new THREE.PointLight(0xffe9c4, 0, 8, 1.1);       // mais forte e alcança mais longe
     p.position.set(x, Y_LED - 0.25, z);
     cena.add(p);
     luzesLed.push(p);
   }
+  // feixe de luz visível do LED até o canteiro (só aparece com as lâmpadas ligadas)
+  const hFeixe = Y_LED - 0.45;
+  feixesLed.push(malha(new THREE.BoxGeometry(COMP - 0.7, hFeixe, 0.7), mat.feixeLed,
+                       CX, Y_LED - 0.04 - hFeixe / 2, z, { sombra: false }));
 }
 
 // --- nebulização: bomba de pressão, duas linhas no alto e 10 bicos ---------------------
@@ -718,6 +725,19 @@ function mostrarGemeo(g) {
     `<p class="${anomalia ? 'alerta' : ''}"><b>Anomalia:</b> ${escapar(g.anomaly || '—')}</p>`;
 }
 
+// Sensor colateral de cada acionador: o relé manda, o sensor confirma. A ESP32 compara os dois a cada medida
+// (fanCheck, pumpCheck, lampCheck, mistCheck = OK | FALHA). O que a cena mostra é o que o SENSOR diz:
+// com FALHA, a carga está no estado contrário ao do relé (relé ligado e motor parado, ou contato colado).
+function conferencia(no, estado, check, leitura, sensor) {
+  const rele = no[estado] === 'ON', falha = no[check] === 'FALHA';
+  return {
+    rele, falha, real: falha ? !rele : rele, leitura,
+    valor: `FALHA · relé ${rele ? 'ON' : 'OFF'}, ${leitura}`,
+    motivo: rele ? `relé ligado e o ${sensor} não confirma` : `relé desligado e o ${sensor} acusa carga: contato colado?`,
+    ok: no[check] === 'OK' ? `${sensor} confirma: ${leitura}` : `${sensor}: ${leitura}`,
+  };
+}
+
 function aplicar(estado) {
   if (window.narrar) narrar(estado);                  // modo tudo (narrador.js)
   if (window.modos) modos(estado);                    // seletor de modo (modos.js)
@@ -727,8 +747,12 @@ function aplicar(estado) {
   semNo = !estado.no;
   const t = no.temperature, h = no.relativeHumidity, vpd = no.vaporPressureDeficit;
   const solo = no.soilMoisture, lux = no.illuminance, luxFora = no.outdoorIlluminance;
-  lampadasLigadas = no.lampState === 'ON';
-  nevoaLigada = no.mistState === 'ON';
+  const cLamp = conferencia(no, 'lampState', 'lampCheck', `${num(no.lampCurrent, 1)} A`, 'ACS712');
+  const cNevoa = conferencia(no, 'mistState', 'mistCheck', `${num(no.mistPressure, 1)} bar`, 'pressostato');
+  const cVent = conferencia(no, 'fanState', 'fanCheck', `${num(no.fanSpeed, 0)} rpm`, 'tacômetro');
+  const cBomba = conferencia(no, 'pumpState', 'pumpCheck', `${num(no.waterFlow)} L/min`, 'medidor de vazão');
+  lampadasLigadas = cLamp.real;                       // a cena mostra o que o sensor confirma
+  nevoaLigada = cNevoa.real;
   alvoUmidade = h == null ? 0.3 : Math.min(1, Math.max(0.05, (h - 0.45) / 0.45));   // UR 45 % quase nada, 90 % cheia
 
   const ct = corTemperatura(t, e), cv = corVpd(vpd), cs = corSolo(solo, e);
@@ -750,31 +774,33 @@ function aplicar(estado) {
             dia ? 'só o sol · decide as lâmpadas' : 'noite');
   alvoLuz = ceuLux == null ? 1 : Math.min(1, Math.max(0, ceuLux / LUX_SOL));
 
-  preencher(rot.lampadas, lampadasLigadas ? 'ouro' : 'cinza', `Lâmpadas LED · ${num(no.lampRatedPower, 0)} W`,
-            lampadasLigadas ? 'Ligadas' : 'Desligadas',
-            `ligam < ${num(e.lampOnOutdoorIlluminance / 1000, 0)} klx no teto · desligam > ` +
-            `${num(e.lampOffOutdoorIlluminance / 1000, 0)} klx`);
-  preencher(rot.nevoa, nevoaLigada ? 'nevoa' : 'cinza',
+  preencher(rot.lampadas, cLamp.falha ? 'vermelho' : lampadasLigadas ? 'ouro' : 'cinza',
+            `Lâmpadas LED · ${num(no.lampRatedPower, 0)} W`,
+            cLamp.falha ? cLamp.valor : `${cLamp.rele ? 'Ligadas' : 'Desligadas'} · ${cLamp.leitura}`,
+            cLamp.falha ? cLamp.motivo : `${cLamp.ok} · ligam < ${num(e.lampOnOutdoorIlluminance / 1000, 0)} klx no teto`);
+  preencher(rot.nevoa, cNevoa.falha ? 'vermelho' : nevoaLigada ? 'nevoa' : 'cinza',
             `Nebulização · ${num(no.mistRatedPower, 0)} W · ${num(no.mistFlowRate, 0)} L/h`,
-            nevoaLigada ? 'Ligada' : 'Desligada',
-            `liga VPD ≥ ${num(e.mistOnVaporPressureDeficit, 2)} · desliga ≤ ${num(e.mistOffVaporPressureDeficit, 2)} kPa`);
+            cNevoa.falha ? cNevoa.valor : `${cNevoa.rele ? 'Ligada' : 'Desligada'} · ${cNevoa.leitura}`,
+            cNevoa.falha ? cNevoa.motivo : `${cNevoa.ok} · liga VPD ≥ ${num(e.mistOnVaporPressureDeficit, 2)} kPa`);
 
-  const ventOn = no.fanState === 'ON';
+  const ventOn = cVent.real;                           // gira o que o tacômetro vê girar
   alvoGiro = ventOn ? 16 : 0;
-  mat.paVent.color.setHex(ventOn ? COR.verde : COR.cinza);          // pás verdes ligado, cinza desligado
-  preencher(rot.vent, ventOn ? 'verde' : 'cinza', `2 ventiladores · ${num(no.fanRatedPower, 0)} W`,
-            ventOn ? 'Ligados' : 'Desligados', `liga ≥ ${e.fanOnTemperature} °C · desliga ≤ ${e.fanOffTemperature} °C`);
+  mat.paVent.color.setHex(cVent.falha ? COR.vermelho : ventOn ? COR.verde : COR.cinza);   // vermelho: relé e tacômetro não batem
+  preencher(rot.vent, cVent.falha ? 'vermelho' : ventOn ? 'verde' : 'cinza', `2 ventiladores · ${num(no.fanRatedPower, 0)} W`,
+            cVent.falha ? cVent.valor : `${cVent.rele ? 'Ligados' : 'Desligados'} · ${cVent.leitura}`,
+            cVent.falha ? cVent.motivo : `${cVent.ok} · liga ≥ ${e.fanOnTemperature} °C · desliga ≤ ${e.fanOffTemperature} °C`);
 
   const capacidade = no.tankCapacity || 500, litros = no.tankWaterVolume, minimo = e.irrigationMinTankVolume;
   const noMinimo = litros != null && litros < minimo;         // a ESP32 bloqueia a bomba: não roda a seco
-  bombaLigada = no.pumpState === 'ON';
+  bombaLigada = cBomba.real;                          // a água só corre se o medidor de vazão vê
   mat.tubo.color.setHex(bombaLigada ? 0x3ea8ff : 0x2b3036);
-  preencher(rot.bomba, bombaLigada ? 'azul' : noMinimo ? 'vermelho' : 'cinza',
+  preencher(rot.bomba, cBomba.falha || noMinimo ? 'vermelho' : bombaLigada ? 'azul' : 'cinza',
             `Aspersão · bomba ${num(no.pumpRatedPower, 0)} W`,
-            `${bombaLigada ? 'Ligada' : noMinimo ? 'Bloqueada' : 'Desligada'} · ${num(no.waterFlow)} L/min`,
-            noMinimo ? `caixa abaixo de ${num(minimo, 0)} L: não roda a seco`
+            cBomba.falha ? cBomba.valor : `${cBomba.rele ? 'Ligada' : noMinimo ? 'Bloqueada' : 'Desligada'} · ${cBomba.leitura}`,
+            cBomba.falha ? cBomba.motivo
+              : noMinimo ? `caixa abaixo de ${num(minimo, 0)} L: não roda a seco`
               : bombaLigada && no.waterFlow != null && no.waterFlow < VAZAO_BAIXA
-                ? 'vazão baixa: filtro ou cano entupido?' : 'medidor de vazão no cano');
+                ? 'vazão baixa: filtro ou cano entupido?' : cBomba.ok);
 
   const fracaoCaixa = litros == null ? 0 : Math.min(1, Math.max(0, litros / capacidade));
   const cc = litros == null ? 'cinza' : noMinimo ? 'vermelho' : fracaoCaixa < RESERVA ? 'laranja' : 'verde';
@@ -877,8 +903,9 @@ renderer.setAnimationLoop(() => {
   mat.terra.color.copy(TERRA_SECA).lerp(TERRA_MOLHADA, molhado);
   animarAspersao(bombaLigada, dt);
   brilhoLed += ((lampadasLigadas ? 1 : 0) - brilhoLed) * Math.min(1, dt * 4);
-  mat.led.emissiveIntensity = 2.4 * brilhoLed;
-  for (const p of luzesLed) p.intensity = 4.5 * brilhoLed;
+  mat.led.emissiveIntensity = 6 * brilhoLed;                  // barra de LED bem acesa
+  for (const p of luzesLed) p.intensity = 16 * brilhoLed;     // ilumina as plantas de verdade
+  mat.feixeLed.opacity = 0.16 * brilhoLed;
   mat.tuboNevoa.emissiveIntensity = nevoaLigada ? 0.45 + 0.25 * Math.sin(t * 4)
                                                 : Math.max(0, mat.tuboNevoa.emissiveIntensity - dt);
   animarNevoa(nevoaLigada, dt);

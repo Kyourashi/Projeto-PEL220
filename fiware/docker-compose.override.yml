@@ -24,6 +24,21 @@ services:
     tmpfs:
       - /tmp
 
+  # --- Segurança: o broker com senha e ACL (docs/modelo-ameacas.md) -----------------
+  mosquitto:
+    # Troca só o arquivo de configuração (mesmo caminho no contêiner): o da Base fica intacto.
+    # O anônimo continua no tenant ccm130 da Base; o tenant estufa exige usuário e senha.
+    # Teste: bash estufa/seguranca/testar.sh
+    volumes:
+      - ../estufa/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ../estufa/mosquitto/senhas:/mosquitto/config/senhas:ro
+      - ../estufa/mosquitto/acl:/mosquitto/config/acl:ro
+
+  iot-agent:
+    environment:
+      - IOTA_MQTT_USERNAME=iotagent                # usuário do broker (estufa/mosquitto/acl)
+      - IOTA_MQTT_PASSWORD=${MQTT_SENHA_IOTA:-iota-estufa-2026}   # senha de laboratório: troque fora da aula
+
   # --- O nó da estufa (tenant estufa) ---------------------------------------------
   esp32-estufa:
     # DHT22, solo, dois BH1750 (dentro e no teto), ultrassom da caixa, medidor de vazão e quatro relés, em software.
@@ -38,6 +53,8 @@ services:
       - APIKEY=estufa
       - MQTT_HOST=mosquitto
       - MQTT_PORT=1883
+      - MQTT_USUARIO=estufa001                     # o broker exige senha no tenant estufa (estufa/mosquitto/acl)
+      - MQTT_SENHA=${MQTT_SENHA_ESP32:-esp32-estufa-2026}   # senha de laboratório: troque fora da aula
       - INTERVALO=5
       - LIGA_VENT=24        # os limites da AgriGreenhouse:001 (fanOnTemperature …), para alface
       - DESLIGA_VENT=22

@@ -1,0 +1,27 @@
+# ACL do broker (Mosquitto 2.x). Tudo o que não está aqui é negado.
+# As linhas antes do primeiro "user" valem para o cliente ANÔNIMO.
+
+# --- anônimo: só o tenant da Base do professor (Aulas 6 e 7: esp32-simulada, MQTTX) ---
+topic readwrite /json/ccm130/#
+topic readwrite /ccm130/#
+# as subscrições MQTT da Aula 7: o Orion publica sem senha e o MQTTX assina pel220/#
+topic readwrite pel220/#
+
+# --- o IoT Agent: lê as medidas e respostas de todos os nós, publica os comandos ---
+user iotagent
+topic readwrite #
+
+# --- a ESP32 da estufa: publica só as SUAS medidas e respostas; lê só os SEUS comandos ---
+user estufa001
+topic write /json/estufa/estufa001/attrs
+topic write /json/estufa/estufa001/cmdexe
+topic read /estufa/estufa001/cmd
+
+# --- monitor: só leitura das medidas da estufa (os testes e a medida de latência) ---
+user monitor
+topic read /json/estufa/+/attrs
+
+# --- o teste do modelo de dados (modelo-dados/testar_modelo.py): só a chave de teste ---
+user teste
+topic readwrite /json/estufateste/#
+topic readwrite /estufateste/#

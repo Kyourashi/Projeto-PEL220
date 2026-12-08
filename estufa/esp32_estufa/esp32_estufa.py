@@ -9,7 +9,8 @@
 
    medidas    publica  /json/<chave>/<device_id>/attrs
                        {"t": 23.4, "h": 0.72, "v": 0.81, "m": 38.5, "l": 21500, "e": 31600,
-                        "a": 492.3, "q": 0.0, "f": "OFF", "p": "OFF", "i": "OFF", "n": "OFF"}
+                        "a": 492.3, "q": 0.0, "f": "OFF", "p": "OFF", "i": "OFF", "n": "OFF",
+                        "r": 0, "c": 0.04, "k": 0.0, "fc": "OK", "pc": "OK", "ic": "OK", "nc": "OK"}
    comandos   assina   /<chave>/<device_id>/cmd
                        {"fanOn": ""} · {"pumpOn": ""} · {"lampOn": ""} · {"mistOn": ""} (e os ...Off)
    resultado  publica  /json/<chave>/<device_id>/cmdexe
@@ -23,6 +24,16 @@
    p  relé da bomba da aspersão (ON/OFF)       q  vazão depois da bomba (L/min):
    i  relé das lâmpadas LED (ON/OFF)              medidor de vazão de pulsos (efeito Hall)
    n  relé da bomba da nebulização (ON/OFF)
+
+ Sensor colateral de cada acionador (realimentação: o relé manda, o sensor confirma):
+   r  rotação do ventilador (rpm): tacômetro Hall no eixo        ventilador ok  <=>  (f = ON) == (r > LIMIAR_RPM)
+   q  vazão depois da bomba da aspersão (L/min, o mesmo de cima) bomba ok       <=>  (p = ON) == (q > LIMIAR_VAZAO)
+   c  corrente das lâmpadas (A): ACS712 na fase do circuito LED  lâmpadas ok    <=>  (i = ON) == (c > LIMIAR_CORRENTE)
+   k  pressão na linha da nebulização (bar): transdutor 0-10 bar nebulização ok <=>  (n = ON) == (k > LIMIAR_PRESSAO)
+   fc pc ic nc  a comparação, a cada medida: "OK" se relé e sensor batem, "FALHA" se não
+   (relé ligado e motor parado: queimado, disjuntor, correia; ou relé desligado e carga girando: contato colado).
+ Só na simulada: POST /falha {"acionador": "fan|pump|lamp|mist", "ativa": true} trava a carga (o relé liga,
+ mas o motor não gira, a água não corre, a lâmpada não acende); "ativa": false conserta. GET /falha lista.
 
  Dois BH1750 no mesmo barramento I2C: o pino ADDR escolhe o endereço
  (0x23 ou 0x5C). O de dentro mede o que a planta recebe (sol + lâmpadas,
@@ -88,6 +99,7 @@
 
  Variáveis de ambiente (padrão entre parênteses):
    DEVICE_ID (estufa001)  APIKEY (estufa)  MQTT_HOST (mosquitto)  MQTT_PORT (1883)
+   MQTT_USUARIO e MQTT_SENHA (vazios: anônimo; o broker da estufa exige os dois, estufa/mosquitto/acl)
    INTERVALO (5) s · LIGA_VENT (24) · DESLIGA_VENT (22) · LIGA_BOMBA (30)
    DESLIGA_BOMBA (45) · LIGA_LUZ (15000) lx · DESLIGA_LUZ (20000) lx · NOITE_LUX (500) lx
    LIGA_NEBLINA (1.25) kPa · DESLIGA_NEBLINA (0.95) kPa
@@ -97,6 +109,8 @@
    ACELERACAO (1): modo demonstração, a mesma simulação N vezes mais rápida (bash estufa/demo.sh)
    CLIMA_URL (http://clima-externo:3010/health) · TEMP_FORA_PADRAO (20) °C · AMPLITUDE_FORA (6) °C
    AREA_CANTEIROS (25.2) m² · PROF_SOLO (0.08) m · EFICIENCIA (0.85) · CAPACIDADE_CAMPO (50) %
+   VENT_RPM (1450) · LAMPADA_W (2000) W em 220 V · NEBLINA_BAR (4) bar
+   LIMIAR_RPM (300) · LIMIAR_VAZAO (0.5) L/min · LIMIAR_CORRENTE (1) A · LIMIAR_PRESSAO (2) bar
 ============================================================================
 """
 
@@ -119,6 +133,8 @@ DEVICE_ID = os.getenv("DEVICE_ID", "estufa001")
 CHAVE = os.getenv("APIKEY", "estufa")
 BROKER = os.getenv("MQTT_HOST", "mosquitto")
 PORTA = int(os.getenv("MQTT_PORT", "1883"))
+USUARIO = os.getenv("MQTT_USUARIO", "")                 # o broker da estufa exige senha (estufa/mosquitto/acl)
+SENHA = os.getenv("MQTT_SENHA", "")
 INTERVALO = float(os.getenv("INTERVALO", "5"))          # o DHT22 real exige no mínimo 2 s
 LIGA_VENT = float(os.getenv("LIGA_VENT", "24"))
 DESLIGA_VENT = float(os.getenv("DESLIGA_VENT", "22"))
@@ -152,6 +168,13 @@ AREA_CANTEIROS = float(os.getenv("AREA_CANTEIROS", "25.2"))  # m²: 3 canteiros 
 PROF_SOLO = float(os.getenv("PROF_SOLO", "0.08"))         # m: camada que o sensor capacitivo vê (premissa)
 EFICIENCIA = float(os.getenv("EFICIENCIA", "0.85"))       # fração da água da aspersão que chega à terra (premissa)
 CAPACIDADE_CAMPO = float(os.getenv("CAPACIDADE_CAMPO", "50"))   # %: acima disso a água drena (premissa)
+VENT_RPM = float(os.getenv("VENT_RPM", "1450"))           # rotação nominal do exaustor (premissa)
+LAMPADA_W = float(os.getenv("LAMPADA_W", "2000"))         # potência das lâmpadas LED, em 220 V (premissa)
+NEBLINA_BAR = float(os.getenv("NEBLINA_BAR", "4"))        # pressão de trabalho dos bicos de névoa (premissa)
+LIMIAR_RPM = float(os.getenv("LIMIAR_RPM", "300"))        # acima disso o ventilador está girando
+LIMIAR_VAZAO = float(os.getenv("LIMIAR_VAZAO", "0.5"))    # L/min: acima disso a água está correndo
+LIMIAR_CORRENTE = float(os.getenv("LIMIAR_CORRENTE", "1"))  # A: acima disso as lâmpadas estão acesas
+LIMIAR_PRESSAO = float(os.getenv("LIMIAR_PRESSAO", "2"))  # bar: acima disso a linha da névoa está pressurizada
 
 # Um relógio só: um dia de 24 h dura PERIODO_LUZ s, então cada medida vale DT_SIM s simulados.
 COMPRESSAO = 86400 / PERIODO_LUZ                         # 72 com o dia de 1 200 s
@@ -190,6 +213,23 @@ def partida(solo_ini="", caixa_ini="", hora=""):
 
 
 partida(SOLO_INICIAL, CAIXA_INICIAL, HORA_INICIAL)
+falhas = set()                                          # cargas travadas de propósito (POST /falha); sobrevive à partida
+RELES = {"fan": ("ventilador", "ventilador ligado", "ventilador desligado"),
+         "pump": ("bomba", "bomba ligada", "bomba desligada"),
+         "lamp": ("lampadas", "lâmpadas ligadas", "lâmpadas desligadas"),
+         "mist": ("neblina", "nebulização ligada", "nebulização desligada")}
+
+
+def carga(nome):
+    """A carga de fato funcionando: o relé ligado E a carga sem falha (o que a física e os sensores veem)."""
+    return bool(globals()[RELES[nome][0]]) and nome not in falhas
+
+
+def vazao_agora():
+    """O medidor de vazão agora: a água só corre com a bomba de fato girando (e com água na caixa)."""
+    if not carga("pump"):
+        return 0.0
+    return min(VAZAO_LPM * random.uniform(0.97, 1.03), caixa / MIN_SIM + BOIA_LPM)
 
 
 def fase_do_dia():
@@ -238,6 +278,7 @@ def passo_fisico(fora):
     global temperatura, umidade, solo, caixa, vazao
     luz = fora / PICO_LUX                               # 0 à noite, ~1 ao meio-dia
     t_fora = temp_de_fora()
+    ventilador, neblina = carga("fan"), carga("mist")   # o que de fato funciona, não só o relé
 
     # calor: a estufa tende a um equilíbrio com fora, mais depressa com o ventilador ligado
     if ventilador:
@@ -253,7 +294,7 @@ def passo_fisico(fora):
 
     # água: a caixa e a boia limitam o que a bomba e a névoa conseguem tirar neste passo
     disponivel = caixa / MIN_SIM + BOIA_LPM               # L/min que a caixa e a boia dão neste passo
-    vazao = min(VAZAO_LPM * random.uniform(0.97, 1.03), disponivel) if bomba else 0.0
+    vazao = vazao_agora()
     nevoa = min(NEBLINA_LPM, disponivel - vazao) if neblina else 0.0
     caixa = min(max(caixa + (BOIA_LPM - vazao - nevoa) * MIN_SIM, 0.0), CAIXA_LITROS)
 
@@ -319,15 +360,39 @@ def regra_local(fora, vpd):
         print(f"regra   -> nebulização OFF (v = {vpd:.2f} kPa)", flush=True)
 
 
+def sensores():
+    """Os sensores colaterais agora: rotação, corrente e pressão; a vazão vem do medidor (vazao)."""
+    rpm = VENT_RPM * random.uniform(0.98, 1.02) if carga("fan") else 0.0
+    amperes = (LAMPADA_W / 220 * random.uniform(0.97, 1.03) if carga("lamp") else 0.0) + random.uniform(0.0, 0.08)
+    bar = NEBLINA_BAR * random.uniform(0.96, 1.04) if carga("mist") else random.uniform(0.0, 0.05)
+    return {"r": int(round(rpm)), "q": round(vazao, 1), "c": round(amperes, 2), "k": round(bar, 2)}
+
+
+CONFERE = {"fan": ("f", "r", LIMIAR_RPM, "fc"), "pump": ("p", "q", LIMIAR_VAZAO, "pc"),
+           "lamp": ("i", "c", LIMIAR_CORRENTE, "ic"), "mist": ("n", "k", LIMIAR_PRESSAO, "nc")}
+
+
 def estados():
+    """Relés, sensores colaterais e a conferência de cada acionador: OK se relé e sensor batem."""
     liga = lambda x: "ON" if x else "OFF"
-    return {"f": liga(ventilador), "p": liga(bomba), "i": liga(lampadas), "n": liga(neblina)}
+    e = {"f": liga(ventilador), "p": liga(bomba), "i": liga(lampadas), "n": liga(neblina)}
+    e.update(sensores())
+    for nome, (rele, sensor, limiar, chave) in CONFERE.items():
+        e[chave] = "OK" if (e[rele] == "ON") == (e[sensor] > limiar) else "FALHA"
+    return e
 
 
-RELES = {"fan": ("ventilador", "ventilador ligado", "ventilador desligado"),
-         "pump": ("bomba", "bomba ligada", "bomba desligada"),
-         "lamp": ("lampadas", "lâmpadas ligadas", "lâmpadas desligadas"),
-         "mist": ("neblina", "nebulização ligada", "nebulização desligada")}
+avisadas = set()                                        # falhas já escritas no log (uma linha por falha)
+
+
+def avisar_falhas(e):
+    for nome, (rele, sensor, limiar, chave) in CONFERE.items():
+        if e[chave] == "FALHA" and nome not in avisadas:
+            avisadas.add(nome)
+            print(f"FALHA   -> {nome}: relé {e[rele]}, sensor {sensor} = {e[sensor]} (limiar {limiar:g})", flush=True)
+        elif e[chave] == "OK" and nome in avisadas:
+            avisadas.discard(nome)
+            print(f"conferido -> {nome}: relé e sensor batem de novo", flush=True)
 
 
 def executar(comando):
@@ -335,12 +400,14 @@ def executar(comando):
 
     O Orion recusa < > " ' = ; ( ) nos valores: o texto não pode tê-los.
     """
+    global vazao
     if comando == "pumpOn" and bomba_bloqueada:
         return "ERRO - caixa abaixo do mínimo, bomba bloqueada"
     for prefixo, (variavel, ligado, desligado) in RELES.items():
         if comando in (prefixo + "On", prefixo + "Off"):
             liga = comando.endswith("On")
             globals()[variavel] = liga
+            vazao = vazao_agora()                       # o medidor de vazão responde na hora
             return "OK - " + (ligado if liga else desligado)
     return "ERRO - comando desconhecido"
 
@@ -349,12 +416,19 @@ def executar(comando):
 # 3. MQTT
 # ---------------------------------------------------------------------------
 def publicar(cliente, medida):
+    # "z": o instante do envio, em ms desde 1970 (publishedAt no Orion). Com ele, quem recebe a
+    # notificação mede a latência nó → Orion → consumidor (estufa/experimentos/latencia.py).
+    # Na placa real, o relógio vem do NTP (configTime); aqui, do relógio do host, o mesmo de todos.
+    medida = {**medida, "z": int(time.time() * 1000)}
     cliente.publish(TOPICO_MEDIDAS, json.dumps(medida))   # números SEM aspas
     print("medida  ->", TOPICO_MEDIDAS, medida, flush=True)
 
 
 def ao_conectar(cliente, userdata, flags, reason_code, properties):
     print(f"Conectada a {BROKER}:{PORTA} ({reason_code})", flush=True)
+    if reason_code.is_failure:                          # senha errada ou usuário sem permissão
+        print("O broker recusou a conexão: confira MQTT_USUARIO e MQTT_SENHA (estufa/mosquitto)", flush=True)
+        return
     cliente.subscribe(TOPICO_COMANDOS)
     print("Escutando", TOPICO_COMANDOS, flush=True)
 
@@ -370,7 +444,9 @@ def ao_receber(cliente, userdata, msg):
         resultado = {comando: executar(comando)}
         cliente.publish(TOPICO_RESULTADO, json.dumps(resultado))
         print("cmdexe  ->", TOPICO_RESULTADO, resultado, flush=True)
-    publicar(cliente, estados())                          # o novo estado é uma medida comum
+    e = estados()
+    avisar_falhas(e)
+    publicar(cliente, e)                                  # o novo estado é uma medida comum
 
 
 # ---------------------------------------------------------------------------
@@ -395,17 +471,21 @@ def numero(valor, minimo, maximo):
 
 class Controle(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path.split("?")[0] == "/falha":
+            return self._json(200, {"falhas": sorted(falhas), "acionadores": list(RELES)})
         if self.path.split("?")[0] != "/simulacao":
-            return self._json(404, {"erro": "use /simulacao"})
+            return self._json(404, {"erro": "use /simulacao ou /falha"})
         self._json(200, {"modo": modo, "desde": modo_desde, "aceleracao": ACELERACAO, "religando": pedido is not None or esperando,
                          "dia_s": round(PERIODO_LUZ / ACELERACAO, 2), "medida_s": round(INTERVALO / ACELERACAO, 3),
                          "partida": datetime.fromtimestamp(partida_em, timezone.utc).isoformat(timespec="milliseconds"),
-                         "hora_partida": hora_partida})
+                         "hora_partida": hora_partida, "falhas": sorted(falhas)})
 
     def do_POST(self):
         global modo, modo_desde, pedido
+        if self.path.split("?")[0] == "/falha":
+            return self._falha()
         if self.path.split("?")[0] != "/simulacao":
-            return self._json(404, {"erro": "use /simulacao"})
+            return self._json(404, {"erro": "use /simulacao ou /falha"})
         try:
             corpo = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             novo = {"aceleracao": numero(corpo.get("aceleracao"), 1, 20) or 1.0,
@@ -418,6 +498,29 @@ class Controle(BaseHTTPRequestHandler):
         pedido = novo
         acordar.set()                                   # não espera o fim do intervalo atual
         self._json(202, {"modo": modo, "desde": modo_desde, **novo})
+
+    def _falha(self):
+        """Trava (ou conserta) uma carga: o relé obedece, mas o motor, a água ou a lâmpada não."""
+        global vazao
+        try:
+            corpo = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+            nome, ativa = corpo.get("acionador"), bool(corpo.get("ativa", True))
+        except (ValueError, TypeError, AttributeError):
+            return self._json(400, {"erro": "JSON inválido"})
+        if nome == "todos" and not ativa:
+            falhas.clear()
+        elif nome not in RELES:
+            return self._json(400, {"erro": f"acionador deve ser um de {list(RELES)} (ou todos, para consertar)"})
+        elif ativa:
+            falhas.add(nome)
+        else:
+            falhas.discard(nome)
+        print(f"simulação -> falhas forçadas: {sorted(falhas) or 'nenhuma'}", flush=True)
+        vazao = vazao_agora()
+        e = estados()
+        avisar_falhas(e)
+        publicar(cliente, e)                            # a tela vê a falha (ou o conserto) na hora
+        self._json(200, {"falhas": sorted(falhas)})
 
     def _json(self, status, corpo):
         bruto = json.dumps(corpo, ensure_ascii=False).encode()
@@ -453,8 +556,13 @@ def aplicar_pedido():
 # 4. Laço principal
 # ---------------------------------------------------------------------------
 cliente = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"{DEVICE_ID}-{os.getpid()}")
+# Quando o broker cai, o paho dobra a espera entre tentativas até 120 s: depois de 1 min fora,
+# a placa levava ~20 s para voltar (E6). Até 5 s, o intervalo entre medidas, ela volta na medida seguinte.
+cliente.reconnect_delay_set(min_delay=1, max_delay=5)
 cliente.on_connect = ao_conectar
 cliente.on_message = ao_receber
+if USUARIO:
+    cliente.username_pw_set(USUARIO, SENHA)
 
 while True:                                             # o broker pode subir depois da placa
     try:
@@ -484,10 +592,12 @@ try:
         h = round(ler_umidade_ar(), 2)
         v = round(calcular_vpd(t, h), 2)
         regra_local(fora, v)
-        dentro = TRANSMISSAO * fora + (LAMPADA_LUX if lampadas else 0.0)
+        vazao = vazao_agora()                           # a regra pode ter mexido na bomba agora
+        dentro = TRANSMISSAO * fora + (LAMPADA_LUX if carga("lamp") else 0.0)
         medida = {"t": t, "h": h, "v": v, "m": round(solo, 1), "l": bh1750(dentro), "e": bh1750(fora),
-                  "a": round(min(max(caixa + random.uniform(-1.5, 1.5), 0.0), CAIXA_LITROS), 1), "q": round(vazao, 1)}
-        medida.update(estados())
+                  "a": round(min(max(caixa + random.uniform(-1.5, 1.5), 0.0), CAIXA_LITROS), 1)}
+        medida.update(estados())                        # relés, sensores colaterais (q, r, c, k) e a conferência
+        avisar_falhas(medida)
         publicar(cliente, medida)
         acordar.wait(INTERVALO / ACELERACAO)            # acorda antes se o modo mudar
         acordar.clear()

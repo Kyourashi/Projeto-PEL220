@@ -61,6 +61,11 @@ A versão apresentada na Aula 7 (18/11) está no histórico do git, no commit `e
 | `tankWaterVolume` | `a` | Number | L (`LTR`) | medida, ultrassom na tampa da caixa (a ESP32 converte a distância em litros) |
 | `waterFlow` | `q` | Number | L/min (`L2`) | medida, medidor de vazão de pulsos no cano depois da bomba |
 | `fanState`, `pumpState`, `lampState`, `mistState` | `f`, `p`, `i`, `n` | Text | ON/OFF | medida, estado dos relés (ventilador, aspersão, lâmpadas, nebulização) |
+| `fanSpeed` | `r` | Number | rpm (`RPM`) | medida, sensor colateral do ventilador: tacômetro Hall no eixo (girando acima de 300 rpm) |
+| `lampCurrent` | `c` | Number | A (`AMP`) | medida, sensor colateral das lâmpadas: ACS712 na fase do circuito LED (acesas acima de 1 A) |
+| `mistPressure` | `k` | Number | bar (`BAR`) | medida, sensor colateral da nebulização: transdutor de pressão na linha (pressurizada acima de 2 bar) |
+| `fanCheck`, `pumpCheck`, `lampCheck`, `mistCheck` | `fc`, `pc`, `ic`, `nc` | Text | OK/FALHA | medida, a ESP32 compara relé × sensor colateral a cada leitura: OK se batem, FALHA se não. O da bomba usa a `waterFlow` (água correndo acima de 0,5 L/min) |
+| `publishedAt` | `z` | Number | ms desde 1970 (`C26`) | medida, o instante em que a ESP32 publicou (NTP na placa real); com o `TimeInstant` do IoT Agent e a hora da notificação, dá a latência de cada etapa (docs/experimentos.md) |
 | `fanRatedPower` | — | Number | W (`WTT`) | estático: 541 W, nominal do ventilador |
 | `pumpRatedPower` | — | Number | W (`WTT`) | estático: 750 W, nominal da bomba da aspersão (Ferrari IDB-50 Premium, 1 cv) |
 | `lampRatedPower` | — | Number | W (`WTT`) | estático: 2.000 W, das lâmpadas LED (premissa de projeto) |

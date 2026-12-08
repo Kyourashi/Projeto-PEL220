@@ -1,0 +1,24 @@
+E6 · autonomia sem o broker (2026-12-07)
+queda: 2026-12-07T21:01:07Z a 2026-12-07T21:02:11Z (60 s reais, 20x = 24 h simuladas aprox.)
+medidas feitas pela ESP32 durante a queda: 256
+ações da regra local durante a queda: 16
+  regra   -> lâmpadas ON  (e = 14534 lx)
+  regra   -> nebulização OFF (v = 0.94 kPa)
+  regra   -> nebulização ON  (v = 1.26 kPa)
+  regra   -> lâmpadas OFF (e = 0 lx)
+  regra   -> nebulização OFF (v = 0.94 kPa)
+  regra   -> nebulização ON  (v = 1.30 kPa)
+  regra   -> nebulização OFF (v = 0.91 kPa)
+  regra   -> nebulização ON  (v = 1.27 kPa)
+  regra   -> nebulização OFF (v = 0.84 kPa)
+  regra   -> ventilador OFF (t = 21.9 °C)
+  regra   -> lâmpadas ON  (e = 848 lx)
+  regra   -> ventilador ON  (t = 24.3 °C)
+  regra   -> lâmpadas OFF (e = 20774 lx)
+  regra   -> nebulização ON  (v = 1.31 kPa)
+  regra   -> nebulização OFF (v = 0.93 kPa)
+  regra   -> nebulização ON  (v = 1.33 kPa)
+TimeInstant no Orion: logo depois de parar 1796677268.531999588 · no fim da queda 1796677268.531999588 · 20 s depois 1796677355.561000824
+  o Orion ficou parado durante a queda (esperado)
+  o Orion voltou a receber medidas
+a ESP32 reconectou em 1.6 s depois de o broker voltar

@@ -2823,6 +2823,425 @@
         }
       ],
       "description": "A última decisão do gêmeo (comando e motivo) e a última anomalia detectada: medida longe do modelo, vazão baixa com a bomba ligada, aspersão sem efeito no solo, caixa mudando sem explicação ou ventilador sem efeito."
+    },
+    {
+      "id": 31,
+      "type": "row",
+      "title": "5 · Os acionadores obedeceram?  —  relé × sensor colateral, para a manutenção",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 66,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 32,
+      "type": "stat",
+      "title": "Relé × sensor agora",
+      "datasource": {
+        "type": "mysql",
+        "uid": "mysql-estufa"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 67,
+        "w": 6,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "OK": {
+                  "color": "#73BF69",
+                  "index": 0,
+                  "text": "OK"
+                },
+                "FALHA": {
+                  "color": "#F2495C",
+                  "index": 1,
+                  "text": "FALHA"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#8E8E8E",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "value_and_name",
+        "orientation": "horizontal",
+        "text": {
+          "titleSize": 13,
+          "valueSize": 20
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "mysql",
+            "uid": "mysql-estufa"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  (SELECT attrValue FROM `urn_ngsi-ld_Device_ESP32-001_Device` WHERE attrName = 'fanCheck'  ORDER BY recvTimeTs DESC LIMIT 1) AS \"ventilador\",\n  (SELECT attrValue FROM `urn_ngsi-ld_Device_ESP32-001_Device` WHERE attrName = 'pumpCheck' ORDER BY recvTimeTs DESC LIMIT 1) AS \"bomba\",\n  (SELECT attrValue FROM `urn_ngsi-ld_Device_ESP32-001_Device` WHERE attrName = 'lampCheck' ORDER BY recvTimeTs DESC LIMIT 1) AS \"lâmpadas\",\n  (SELECT attrValue FROM `urn_ngsi-ld_Device_ESP32-001_Device` WHERE attrName = 'mistCheck' ORDER BY recvTimeTs DESC LIMIT 1) AS \"nebulização\""
+        }
+      ],
+      "description": "A ESP32 compara, a cada medida, o relé com o sensor colateral do acionador: ventilador × tacômetro (gira acima de 300 rpm), bomba × medidor de vazão (água acima de 0,5 L/min), lâmpadas × corrente (ACS712, acima de 1 A), nebulização × pressão na linha (acima de 2 bar). OK: os dois batem. FALHA: relé ligado e carga parada (motor queimado, disjuntor, fusível, cano) ou relé desligado e carga ligada (contato colado)."
+    },
+    {
+      "id": 33,
+      "type": "state-timeline",
+      "title": "Quando relé e sensor não bateram",
+      "datasource": {
+        "type": "mysql",
+        "uid": "mysql-estufa"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 67,
+        "w": 18,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "OK": {
+                  "color": "#3A3E45",
+                  "index": 0,
+                  "text": "OK"
+                },
+                "FALHA": {
+                  "color": "#F2495C",
+                  "index": 1,
+                  "text": "FALHA"
+                }
+              }
+            }
+          ],
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "never",
+        "mergeValues": true,
+        "rowHeight": 0.7,
+        "alignValue": "center",
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "mysql",
+            "uid": "mysql-estufa"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  recvTimeTs / 1000 AS \"time\",\n  attrValue AS \"ventilador\"\nFROM `urn_ngsi-ld_Device_ESP32-001_Device`\nWHERE attrName = 'fanCheck'\n  AND $__unixEpochFilter(recvTimeTs / 1000)\nORDER BY recvTimeTs ASC"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "mysql",
+            "uid": "mysql-estufa"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  recvTimeTs / 1000 AS \"time\",\n  attrValue AS \"bomba\"\nFROM `urn_ngsi-ld_Device_ESP32-001_Device`\nWHERE attrName = 'pumpCheck'\n  AND $__unixEpochFilter(recvTimeTs / 1000)\nORDER BY recvTimeTs ASC"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "mysql",
+            "uid": "mysql-estufa"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  recvTimeTs / 1000 AS \"time\",\n  attrValue AS \"lâmpadas\"\nFROM `urn_ngsi-ld_Device_ESP32-001_Device`\nWHERE attrName = 'lampCheck'\n  AND $__unixEpochFilter(recvTimeTs / 1000)\nORDER BY recvTimeTs ASC"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "mysql",
+            "uid": "mysql-estufa"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  recvTimeTs / 1000 AS \"time\",\n  attrValue AS \"nebulização\"\nFROM `urn_ngsi-ld_Device_ESP32-001_Device`\nWHERE attrName = 'mistCheck'\n  AND $__unixEpochFilter(recvTimeTs / 1000)\nORDER BY recvTimeTs ASC"
+        }
+      ],
+      "description": "Faixa vermelha = FALHA: o sensor colateral não confirmou o relé naquela medida. Na simulada, os botões 'Forçar falha' das páginas 3D e SVG travam uma carga (o relé obedece, o motor não gira)."
+    },
+    {
+      "id": 34,
+      "type": "timeseries",
+      "title": "Rotação do ventilador (tacômetro)",
+      "datasource": {
+        "type": "mysql",
+        "uid": "mysql-estufa"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 74,
+        "w": 8,
+        "h": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "rotrpm",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#73BF69"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "#73BF69",
+                "value": 300
+              }
+            ]
+          },
+          "custom": {
+            "lineWidth": 2,
+            "lineInterpolation": "smooth",
+            "showPoints": "never",
+            "fillOpacity": 18,
+            "gradientMode": "opacity",
+            "axisSoftMin": 0,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "mysql",
+            "uid": "mysql-estufa"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  recvTimeTs / 1000 AS \"time\",\n  CAST(attrValue AS DECIMAL(8,0)) AS \"rotação\"\nFROM `urn_ngsi-ld_Device_ESP32-001_Device`\nWHERE attrName = 'fanSpeed'\n  AND $__unixEpochFilter(recvTimeTs / 1000)\nORDER BY recvTimeTs ASC"
+        }
+      ],
+      "description": "Tacômetro Hall no eixo do exaustor. Com o relé ligado, ~1 450 rpm; abaixo de 300 rpm (linha), parado."
+    },
+    {
+      "id": 35,
+      "type": "timeseries",
+      "title": "Corrente das lâmpadas (ACS712)",
+      "datasource": {
+        "type": "mysql",
+        "uid": "mysql-estufa"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 74,
+        "w": 8,
+        "h": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "amp",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#F2CC0C"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "#F2CC0C",
+                "value": 1
+              }
+            ]
+          },
+          "custom": {
+            "lineWidth": 2,
+            "lineInterpolation": "smooth",
+            "showPoints": "never",
+            "fillOpacity": 18,
+            "gradientMode": "opacity",
+            "axisSoftMin": 0,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "mysql",
+            "uid": "mysql-estufa"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  recvTimeTs / 1000 AS \"time\",\n  CAST(attrValue AS DECIMAL(6,2)) AS \"corrente\"\nFROM `urn_ngsi-ld_Device_ESP32-001_Device`\nWHERE attrName = 'lampCurrent'\n  AND $__unixEpochFilter(recvTimeTs / 1000)\nORDER BY recvTimeTs ASC"
+        }
+      ],
+      "description": "Corrente na fase do circuito LED: 2 000 W em 220 V dão ~9 A. Acima de 1 A (linha), acesas."
+    },
+    {
+      "id": 36,
+      "type": "timeseries",
+      "title": "Pressão na linha da névoa",
+      "datasource": {
+        "type": "mysql",
+        "uid": "mysql-estufa"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 74,
+        "w": 8,
+        "h": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "pressurebar",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3FB8AF"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "#3FB8AF",
+                "value": 2
+              }
+            ]
+          },
+          "custom": {
+            "lineWidth": 2,
+            "lineInterpolation": "smooth",
+            "showPoints": "never",
+            "fillOpacity": 18,
+            "gradientMode": "opacity",
+            "axisSoftMin": 0,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "mysql",
+            "uid": "mysql-estufa"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  recvTimeTs / 1000 AS \"time\",\n  CAST(attrValue AS DECIMAL(6,2)) AS \"pressão\"\nFROM `urn_ngsi-ld_Device_ESP32-001_Device`\nWHERE attrName = 'mistPressure'\n  AND $__unixEpochFilter(recvTimeTs / 1000)\nORDER BY recvTimeTs ASC"
+        }
+      ],
+      "description": "Transdutor de pressão depois da bomba da nebulização: ~4 bar nos bicos. Acima de 2 bar (linha), pressurizada. A bomba da aspersão é conferida pela vazão (painel da Pergunta 2)."
     }
   ]
 }

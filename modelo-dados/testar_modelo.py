@@ -33,6 +33,7 @@ Uso (com orion e iot-agent no ar):
 """
 
 import json
+import os
 import math
 import pathlib
 import re
@@ -52,6 +53,8 @@ IOTA = "http://localhost:4041"
 TENANT = {"fiware-service": "estufa_teste", "fiware-servicepath": "/"}   # não é o tenant estufa
 APIKEY = "estufateste"                                                  # nem a chave da ESP32 no ar
 DEVICE_ID = "teste001"
+# o broker pede senha (estufa/mosquitto): o usuário "teste" só escreve e lê a chave de teste
+MQTT_LOGIN = ["-u", os.getenv("MQTT_USUARIO_TESTE", "teste"), "-P", os.getenv("MQTT_SENHA_TESTE", "teste-estufa-2026")]
 DEVICE = "urn:ngsi-ld:Device:ESP32-001"
 ESTUFA = "urn:ngsi-ld:AgriGreenhouse:001"
 CLIMA = "urn:ngsi-ld:WeatherObserved:FEI"
@@ -89,7 +92,7 @@ def teste(nome, ok, detalhe=""):
 
 
 def mqtt_pub(topico, msg):
-    r = subprocess.run(["docker", "exec", "mosquitto", "mosquitto_pub", "-t", topico, "-m", json.dumps(msg)],
+    r = subprocess.run(["docker", "exec", "mosquitto", "mosquitto_pub", *MQTT_LOGIN, "-t", topico, "-m", json.dumps(msg)],
                        capture_output=True, text=True)
     return r.returncode == 0, r.stderr.strip()
 
@@ -151,7 +154,7 @@ teste(f"publicada em {topico}", ok, err)
 time.sleep(3)
 
 print("4. Ciclo do comando: PATCH → cmd → cmdexe → fanOn_status")
-sub = subprocess.Popen(["docker", "exec", "mosquitto", "mosquitto_sub", "-t", f"/{APIKEY}/{DEVICE_ID}/cmd",
+sub = subprocess.Popen(["docker", "exec", "mosquitto", "mosquitto_sub", *MQTT_LOGIN, "-t", f"/{APIKEY}/{DEVICE_ID}/cmd",
                         "-C", "1", "-W", "10"], stdout=subprocess.PIPE, text=True)
 time.sleep(1)
 s, _ = req("PATCH", f"{ORION}/v2/entities/{DEVICE}/attrs?type=Device", {"fanOn": {"type": "command", "value": ""}})

@@ -49,7 +49,8 @@ MODELO = RAIZ / "modelo-dados"
 CLIMA = "urn:ngsi-ld:WeatherObserved:FEI"
 
 ATRIBUTOS_NO = ["temperature", "relativeHumidity", "vaporPressureDeficit", "soilMoisture", "illuminance",
-                "outdoorIlluminance", "tankWaterVolume", "waterFlow", "fanState", "pumpState", "lampState", "mistState"]
+                "outdoorIlluminance", "tankWaterVolume", "waterFlow", "fanState", "pumpState", "lampState", "mistState",
+                "fanSpeed", "lampCurrent", "mistPressure", "fanCheck", "pumpCheck", "lampCheck", "mistCheck"]
 ATRIBUTOS_CLIMA = ["temperature", "relativeHumidity", "windSpeed", "dateObserved", "source"]
 # o gêmeo digital (estufa/gemeo): estimado, previsto, validação, anomalia e decisão, para comparar com o medido
 ATRIBUTOS_GEMEO = ["temperatureEstimated", "heatBias", "temperatureForecast1h", "forecastError1h", "forecastMae1h",

@@ -7,6 +7,11 @@
    no MySQL fica. A placa real não tem esse controle: com ela, o seletor some.
    O mesmo arquivo serve às versões 3D e SVG: cada página chama modos(estado)
    a cada leitura do /api/estado.
+
+   Embaixo, "Forçar falha": trava uma carga na ESP32 simulada (POST /api/falha).
+   O relé continua obedecendo, mas o motor não gira, a água não corre, a lâmpada
+   não acende: o sensor colateral não confirma e o cartão fica vermelho (FALHA).
+   Outro clique conserta.
    ============================================================================= */
 (function () {
   'use strict';
@@ -19,6 +24,7 @@
       'A introdução vem primeiro; a ESP32 liga 20 s depois, às 2 h da manhã.'],
   ];
   const NOME = Object.fromEntries(MODOS.map(([id, nome]) => [id, nome]));
+  const CARGAS = [['fan', 'Ventilador'], ['pump', 'Bomba'], ['lamp', 'Lâmpadas'], ['mist', 'Névoa']];
 
   const CSS = `
   #modos { position: fixed; z-index: 4; left: 12px; bottom: 12px; width: 480px; box-sizing: border-box;
@@ -35,9 +41,13 @@
   #modos button:disabled { opacity: 0.55; cursor: wait; }
   #modos .m-desc { margin: 7px 0 0; color: #b9c2cf; min-height: 34px; }
   #modos .m-aviso { margin: 4px 0 0; font-size: 11.5px; color: #8a93a0; }
-  #modos .m-aviso.erro { color: #ffb3bd; }`;
+  #modos .m-aviso.erro { color: #ffb3bd; }
+  #modos .m-falhas { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
+  #modos .m-falhas b { font-size: 11.5px; font-weight: 600; color: #9aa4b2; white-space: nowrap; }
+  #modos .m-falhas button { font-weight: 500; padding: 4px 3px; }
+  #modos .m-falhas button.quebrado { background: #4d1f26; border-color: #a3343f; color: #ffb3bd; }`;
 
-  let raiz = null, atual = null, ocupado = false, sobre = null, aviso = '';
+  let raiz = null, atual = null, ocupado = false, sobre = null, aviso = '', falhas = [];
 
   function montar() {
     const estilo = document.createElement('style');
@@ -48,9 +58,12 @@
     raiz.innerHTML =
       '<h2>Modo da simulação <span></span></h2>' +
       `<div class="m-botoes">${MODOS.map(([id, nome]) => `<button type="button" data-modo="${id}">${nome}</button>`).join('')}</div>` +
-      '<p class="m-desc"></p><p class="m-aviso"></p>';
+      '<p class="m-desc"></p><p class="m-aviso"></p>' +
+      `<div class="m-falhas"><b>Forçar falha:</b>${CARGAS.map(([id, nome]) =>
+        `<button type="button" data-falha="${id}" title="relé obedece, carga parada: o sensor colateral não confirma">${nome}</button>`).join('')}</div>`;
     document.body.appendChild(raiz);
-    raiz.querySelectorAll('button').forEach((b) => {
+    raiz.querySelectorAll('button[data-falha]').forEach((b) => b.addEventListener('click', () => falhar(b.dataset.falha)));
+    raiz.querySelectorAll('button[data-modo]').forEach((b) => {
       b.addEventListener('click', () => trocar(b.dataset.modo));
       b.addEventListener('mouseenter', () => { sobre = b.dataset.modo; desenhar(); });
       b.addEventListener('mouseleave', () => { sobre = null; desenhar(); });
@@ -59,9 +72,14 @@
 
   function desenhar(sim) {
     if (!raiz) return;
-    raiz.querySelectorAll('button').forEach((b) => {
+    raiz.querySelectorAll('button[data-modo]').forEach((b) => {
       b.classList.toggle('ativo', b.dataset.modo === atual);
       b.disabled = ocupado;
+    });
+    raiz.querySelectorAll('button[data-falha]').forEach((b) => {
+      const q = falhas.includes(b.dataset.falha);
+      b.classList.toggle('quebrado', q);
+      b.textContent = (q ? '✕ ' : '') + CARGAS.find(([id]) => id === b.dataset.falha)[1];
     });
     const mostrado = sobre || atual;
     const desc = MODOS.find(([id]) => id === mostrado);
@@ -96,6 +114,24 @@
     setTimeout(() => { aviso = ''; desenhar(); }, 8000);
   }
 
+  async function falhar(carga) {
+    const ativa = !falhas.includes(carga);
+    try {
+      const r = await fetch('api/falha', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                           body: JSON.stringify({ acionador: carga, ativa }) });
+      const corpo = await r.json();
+      if (!r.ok) throw new Error(corpo.erro || `HTTP ${r.status}`);
+      falhas = corpo.falhas || [];
+      const nome = CARGAS.find(([id]) => id === carga)[1];
+      aviso = ativa ? `${nome} travado: o relé obedece, o sensor colateral não confirma. Clique de novo para consertar.`
+        : `${nome} consertado: relé e sensor voltam a bater.`;
+    } catch (erro) {
+      aviso = `Erro: ${erro.message}`;
+    }
+    desenhar();
+    setTimeout(() => { aviso = ''; desenhar(); }, 8000);
+  }
+
   // a cada leitura do /api/estado: mostra o modo que a ESP32 simulada diz estar valendo
   window.modos = function (estado) {
     if (!estado.simulacao) {                              // sem o controle (placa real ou pilha antiga): some
@@ -105,6 +141,7 @@
     if (!raiz) montar();
     raiz.style.display = '';
     if (!ocupado) atual = estado.simulacao.modo;
+    if (Array.isArray(estado.simulacao.falhas)) falhas = estado.simulacao.falhas;
     desenhar(estado.simulacao);
   };
 })();

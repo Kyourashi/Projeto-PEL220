@@ -96,6 +96,39 @@
           }
         },
         {
+          "object_id": "r",
+          "name": "fanSpeed",
+          "type": "Number",
+          "metadata": {
+            "unitCode": {
+              "type": "Text",
+              "value": "RPM"
+            }
+          }
+        },
+        {
+          "object_id": "c",
+          "name": "lampCurrent",
+          "type": "Number",
+          "metadata": {
+            "unitCode": {
+              "type": "Text",
+              "value": "AMP"
+            }
+          }
+        },
+        {
+          "object_id": "k",
+          "name": "mistPressure",
+          "type": "Number",
+          "metadata": {
+            "unitCode": {
+              "type": "Text",
+              "value": "BAR"
+            }
+          }
+        },
+        {
           "object_id": "f",
           "name": "fanState",
           "type": "Text"
@@ -114,6 +147,37 @@
           "object_id": "n",
           "name": "mistState",
           "type": "Text"
+        },
+        {
+          "object_id": "fc",
+          "name": "fanCheck",
+          "type": "Text"
+        },
+        {
+          "object_id": "pc",
+          "name": "pumpCheck",
+          "type": "Text"
+        },
+        {
+          "object_id": "ic",
+          "name": "lampCheck",
+          "type": "Text"
+        },
+        {
+          "object_id": "nc",
+          "name": "mistCheck",
+          "type": "Text"
+        },
+        {
+          "object_id": "z",
+          "name": "publishedAt",
+          "type": "Number",
+          "metadata": {
+            "unitCode": {
+              "type": "Text",
+              "value": "C26"
+            }
+          }
         }
       ],
       "commands": [
