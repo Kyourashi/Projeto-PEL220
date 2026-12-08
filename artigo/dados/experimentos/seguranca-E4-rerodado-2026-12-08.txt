@@ -1,0 +1,12 @@
+# Saída de: bash estufa/seguranca/testar.sh  (2026-12-08 14:46 UTC)
+PASSOU  A1  medida falsa anônima em /json/estufa/estufa001/attrs: esperado PUBACK 0x87 e o Orion nunca com 99.9 °C, obtido PUBACK 0x87 (Not authorized), Orion nunca mostrou 99.9 °C em 3 s
+PASSOU  A2  comando pumpOn anônimo em /estufa/estufa001/cmd: esperado PUBACK 0x87, obtido PUBACK 0x87 (Not authorized)
+PASSOU  A3  espionar /json/estufa/# sem senha: esperado nenhuma medida em 12 s, obtido 0 medidas
+PASSOU  C2  Base: publicar anônimo em /json/ccm130/…: esperado PUBACK 0x00, obtido PUBACK 0x00 (Success)
+PASSOU  C3  Aula 7: publicar anônimo em pel220/…: esperado PUBACK aceito (< 0x80; 0x10 = ninguém assinando), obtido PUBACK 0x10 (No matching subscribers)
+PASSOU  A4  conectar como estufa001 com senha errada: esperado CONNACK recusado (0x86 ou 0x87), obtido CONNACK 0x87 (Not authorized)
+PASSOU  A5  estufa001 publicando como outro nó: esperado PUBACK 0x87, obtido PUBACK 0x87 (Not authorized)
+PASSOU  A6  estufa001 mandando comando a si mesma: esperado PUBACK 0x87, obtido PUBACK 0x87 (Not authorized)
+PASSOU  C1  a ESP32 (com senha) continua publicando: esperado uma medida em até 20 s, obtido recebida
+
+9 de 9 testes passaram

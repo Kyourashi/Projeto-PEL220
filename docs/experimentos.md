@@ -21,7 +21,7 @@ Este documento corresponde à Seção VI do artigo e ao critério 6 da rubrica. 
 | E2 | Quanto tempo o comando leva até a confirmação? | RNF2: ≤ 2 s no p95 | **85 ms de mediana, p95 = 219 ms** (n = 50) | — | sim |
 | E3 | O gêmeo prevê melhor que repetir o último valor? | RF6 | **0,22 °C** de erro médio em 1 h (n = 987) | persistência: 1,02 °C (n = 1015) | sim |
 | E4 | O broker recusa o atacante? | RNF4 | **9 de 9** casos | broker anônimo da Base: 2 de 8 | sim |
-| E5 | Os colaterais percebem o acionador que não obedece? | RF5 | **1.523 de 1.523** medidas com FALHA; 0 alarmes falsos em 2.327 | relé sozinho: 0 de 1.523 | sim |
+| E5 | Os colaterais percebem o acionador que não obedece? | RF5 | **1.523 de 1.523** medidas com FALHA; 0 alarmes falsos em 1.750 (relé ligado, fases A e C) | relé sozinho: 0 de 1.523 | sim |
 | E6 | Sem a rede, a borda continua protegendo? | RNF3 | **16 ações** da regra em 60 s sem broker (24 h simuladas) | — | sim |
 
 ## E1 · Latência da medida (RNF1)
@@ -147,7 +147,7 @@ bash estufa/experimentos/autonomia.sh 60 20
 | Item | Resultado |
 |---|---|
 | medidas feitas pela ESP32 sem o broker | 256 |
-| ações da regra local | **16**: ventilador (liga a 24,0 °C, desliga a 21,8 °C), névoa (liga a ≥ 1,25 kPa, desliga a ≤ 0,95 kPa), lâmpadas (acendem a 13,5 klx, apagam à noite) |
+| ações da regra local | **16**: 10 da névoa (liga com VPD de 1,26 a 1,33 kPa, desliga com 0,84 a 0,94 kPa), 4 das lâmpadas (acendem com 14,5 klx e 848 lx no teto, apagam com 20,8 klx e à noite) e 2 do ventilador (desliga a 21,9 °C, liga a 24,3 °C); o log está em `resultados/autonomia.txt` |
 | Orion durante a queda | parado na última medida (esperado) |
 | depois de religar | a ESP32 reconectou em **1,6 s**; a primeira medida chegou ao histórico ~5 s depois de o broker voltar |
 

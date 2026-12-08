@@ -1,0 +1,4 @@
+# Saída de: py estufa/experimentos/persistencia.py, rodado de novo em 2026-12-08 sobre o histórico inteiro do MySQL.
+# O artigo usa a execução de 2026-12-07 (gêmeo 0,22 °C, n = 987; persistência 1,02 °C, n = 1015).
+gêmeo         n = 10883   erro médio = 0.17 °C   mediana = 0.13   p95 = 0.46   máx = 3.44
+persistência  n = 11073   erro médio = 1.04 °C   mediana = 1.00   p95 = 2.80   máx = 4.30
