@@ -29,6 +29,10 @@
  Variáveis de ambiente (padrão entre parênteses):
    ORION (http://orion:1026)  FIWARE_SERVICE (estufa)  FIWARE_SERVICEPATH (/)
    PORTA (3003)  ESP32_CONTROLE (http://esp32-estufa:8081)  GEMEO (http://gemeo:3004)
+   GEMEO_TOKEN: o segredo que o gêmeo exige no POST /reiniciar (fiware/.env)
+
+ Segurança (risco R9, docs/modelo-ameacas.md): o seletor de modo e as falhas mudam a simulação, sem
+ login. Por isso o Compose publica a 3003 só em 127.0.0.1 (PUBLICAR_EM abre para a rede, na demonstração).
 ============================================================================
 """
 
@@ -49,6 +53,7 @@ TENANT = {"fiware-service": os.getenv("FIWARE_SERVICE", "estufa"),
 PORTA = int(os.getenv("PORTA", "3003"))
 ESP32_CONTROLE = os.getenv("ESP32_CONTROLE", "http://esp32-estufa:8081")   # só a ESP32 simulada tem
 GEMEO = os.getenv("GEMEO", "http://gemeo:3004")
+GEMEO_TOKEN = os.getenv("GEMEO_TOKEN", "")
 # O seletor de modo: o que cada modo pede à ESP32 simulada (aceleração, estado de partida e atraso).
 # Com 6 min por medida, a boia põe 18 L por passo: a caixa precisa começar em 40 L para a proteção
 # (bomba bloqueada abaixo de 100 L) aparecer antes de a boia passar dos 100 L.
@@ -81,10 +86,10 @@ def ler(eid):
         raise
 
 
-def chamar(url, corpo=None, tempo=3):
+def chamar(url, corpo=None, tempo=3, cabecalhos=None):
     """GET (ou POST com JSON) a um serviço da rede interna; devolve o JSON ou levanta OSError."""
     dados = None if corpo is None else json.dumps(corpo).encode()
-    pedido = urllib.request.Request(url, data=dados, headers={"Content-Type": "application/json"})
+    pedido = urllib.request.Request(url, data=dados, headers={"Content-Type": "application/json", **(cabecalhos or {})})
     with urllib.request.urlopen(pedido, timeout=tempo) as resposta:
         return json.load(resposta)
 
@@ -220,7 +225,8 @@ class Pagina(SimpleHTTPRequestHandler):
             return self._json(502, {"erro": f"a ESP32 simulada não respondeu ({erro}); rode bash estufa/subir.sh "
                                             "para atualizar a pilha"})
         try:                                              # o gêmeo recomeça junto: filtros, relógio e contadores
-            gemeo = chamar(f"{GEMEO}/reiniciar", {"hora": pedido.get("hora", 6)})   # já sabendo a hora da partida
+            gemeo = chamar(f"{GEMEO}/reiniciar", {"hora": pedido.get("hora", 6)},   # já sabendo a hora da partida
+                           cabecalhos={"X-Gemeo-Token": GEMEO_TOKEN})
         except (OSError, ValueError) as erro:
             gemeo = {"ok": False, "erro": str(erro)}
         print(f"[estufa-3d] modo {nome}: {pedido} · gêmeo reiniciado: {gemeo.get('ok')}", flush=True)

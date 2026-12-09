@@ -62,10 +62,14 @@
            (fanState, pumpState, mistState), e acusa o comando que não se confirmou
 
  HTTP (porta 3004): POST /notify (Orion) · POST /reiniciar · GET /estado · GET /e-se · GET /saude
+   Os dois POST mudam o gêmeo (e, pelo /notify, comandam a estufa): exigem o cabeçalho
+   X-Gemeo-Token com o GEMEO_TOKEN do fiware/.env. O Orion o manda pela subscrição (httpCustom);
+   a estufa em 3D, ao trocar de modo. Sem ele: 401 (risco R8, docs/modelo-ameacas.md).
 
  Variáveis de ambiente (padrão entre parênteses):
    ORION (http://orion:1026) · FIWARE_SERVICE (estufa) · FIWARE_SERVICEPATH (/) · PORTA (3004)
    GEMEO_URL (http://gemeo:3004/notify): para onde o Orion manda as medidas
+   GEMEO_TOKEN (obrigatório): o segredo dos POST; sem ele o gêmeo não sobe
    GEMEO_COMANDA (1): 0 = só observa e prevê (vira uma sombra digital, para comparar)
    INTERVALO (5) s · PERIODO_LUZ (1200) s: o relógio da ESP32 (cada medida = 6 min simulados)
    PICO_LUX (50000) · NOITE_LUX (500) · AMPLITUDE_FORA (6) °C · CAIXA_RETOMA (150) L
@@ -76,6 +80,7 @@
 """
 
 import copy
+import hmac
 import json
 import math
 import os
@@ -97,6 +102,7 @@ TENANT = {"fiware-service": os.getenv("FIWARE_SERVICE", "estufa"),
 PORTA = int(os.getenv("PORTA", "3004"))
 GEMEO_URL = os.getenv("GEMEO_URL", "http://gemeo:3004/notify")
 COMANDA = os.getenv("GEMEO_COMANDA", "1") == "1"
+TOKEN = os.getenv("GEMEO_TOKEN", "")      # o .env o cria (criar_env.py); vazio = recusa todo POST
 
 NO_ID, NO_TIPO = "urn:ngsi-ld:Device:ESP32-001", "Device"
 ESTUFA_ID = "urn:ngsi-ld:AgriGreenhouse:001"
@@ -314,11 +320,22 @@ class RelogioDoDia:
 
 
 def instante(texto):
-    """TimeInstant (ISO 8601) em datetime; None se não houver."""
-    try:
-        return datetime.fromisoformat(str(texto).replace("Z", "+00:00"))
-    except (TypeError, ValueError):
+    """TimeInstant (ISO 8601) em datetime; None se não houver ou não for uma data.
+    Sem fuso ("2026-12-09T10:00:00") vale como UTC: misturar data com e sem fuso quebraria as contas."""
+    if not isinstance(texto, str):
         return None
+    try:
+        quando = datetime.fromisoformat(texto.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return quando if quando.tzinfo else quando.replace(tzinfo=timezone.utc)
+
+
+def numero(valor):
+    """Valor numérico da notificação; None se faltar ou não for número (texto, NaN, infinito)."""
+    if isinstance(valor, bool) or not isinstance(valor, (int, float)) or not math.isfinite(valor):
+        return None
+    return float(valor)
 
 
 def seguro(texto):
@@ -360,9 +377,9 @@ class Gemeo:
 
     def passo(self, z):
         """Uma medida da ESP32 (keyValues). Devolve os comandos a mandar, [(comando, motivo)]."""
-        t, m, v, h = z.get("temperature"), z.get("soilMoisture"), z.get("vaporPressureDeficit"), z.get("relativeHumidity")
-        fora, caixa, q = z.get("outdoorIlluminance") or 0.0, z.get("tankWaterVolume"), z.get("waterFlow") or 0.0
-        if None in (t, m, v, h, caixa):
+        t, m, v, h = (numero(z.get(a)) for a in ("temperature", "soilMoisture", "vaporPressureDeficit", "relativeHumidity"))
+        fora, caixa, q = numero(z.get("outdoorIlluminance")) or 0.0, numero(z.get("tankWaterVolume")), numero(z.get("waterFlow")) or 0.0
+        if None in (t, m, v, h, caixa):                    # faltou um valor, ou veio texto: a medida não entra
             return []
         # entrega (Aula 5): repetida ou fora de ordem é descartada pelo instante; perdas, só predição
         agora, extras = instante(z.get("TimeInstant")), 0
@@ -481,7 +498,7 @@ class Gemeo:
             "assimilatedSamples": self.amostras,
         }
         self.anterior = {**reles, "t": t, "m": m, "caixa": caixa, "q": q}
-        self.ultima_medida = z.get("TimeInstant")
+        self.ultima_medida = agora.isoformat(timespec="milliseconds").replace("+00:00", "Z") if agora else None
         return comandos
 
     def _implausivel(self, z, t, m, v, fora, q, agora):
@@ -695,7 +712,9 @@ def garantir_subscricao():
     """A conexão físico -> digital: o Orion avisa o gêmeo a cada medida completa (sem throttling)."""
     corpo = {"description": DESCRICAO_SUB,
              "subject": {"entities": [{"id": NO_ID, "type": NO_TIPO}], "condition": {"attrs": ["temperature"]}},
-             "notification": {"http": {"url": GEMEO_URL}, "attrsFormat": "keyValues",
+             # httpCustom: o Orion manda o token em cada notificação; quem não o tem leva 401
+             "notification": {"httpCustom": {"url": GEMEO_URL, "headers": {"X-Gemeo-Token": TOKEN}},
+                              "attrsFormat": "keyValues",
                               "attrs": ["temperature", "relativeHumidity", "vaporPressureDeficit", "soilMoisture",
                                         "illuminance", "outdoorIlluminance", "tankWaterVolume", "waterFlow",
                                         "fanState", "pumpState", "lampState", "mistState", "TimeInstant"]}}
@@ -719,7 +738,14 @@ TRAVA = threading.Lock()
 
 
 class Servico(BaseHTTPRequestHandler):
+    def _autorizado(self):
+        """Os POST exigem o token (compare_digest: o tempo da comparação não entrega o segredo)."""
+        dado = self.headers.get("X-Gemeo-Token", "")
+        return bool(TOKEN) and hmac.compare_digest(dado.encode(), TOKEN.encode())
+
     def do_POST(self):
+        if not self._autorizado():
+            return self._json(401, {"erro": "falta o cabeçalho X-Gemeo-Token certo"})
         if urlsplit(self.path).path == "/reiniciar":     # troca de modo da simulação: o gêmeo recomeça do zero
             try:
                 corpo = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
@@ -735,17 +761,23 @@ class Servico(BaseHTTPRequestHandler):
             return self._json(200, {"ok": True})
         if urlsplit(self.path).path != "/notify":
             return self._json(404, {"erro": "use /notify ou /reiniciar"})
-        tamanho = int(self.headers.get("Content-Length", 0))
         try:
-            corpo = json.loads(self.rfile.read(tamanho) or b"{}")
+            corpo = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         except ValueError:
             return self._json(400, {"erro": "JSON inválido"})
+        dados = corpo.get("data") if isinstance(corpo, dict) else None
+        if not isinstance(dados, list):
+            return self._json(400, {"erro": "esperava {\"data\": [...]}, como o Orion manda"})
         self._json(204, None)                              # responde logo: o Orion não espera o modelo
-        for z in corpo.get("data", []):
-            if z.get("id") != NO_ID:
+        for z in dados:
+            if not isinstance(z, dict) or z.get("id") != NO_ID:
                 continue
             with TRAVA:
-                comandos = GEMEO.passo(z)
+                try:
+                    comandos = GEMEO.passo(z)
+                except Exception as erro:                  # uma medida estranha não derruba o gêmeo
+                    log("medida ignorada:", repr(erro))
+                    continue
                 for cmd, motivo in comandos:
                     comandar(cmd, motivo)
                 if GEMEO.saida:
@@ -759,7 +791,9 @@ class Servico(BaseHTTPRequestHandler):
                                         "media_fora": GEMEO.media_fora, **GEMEO.saida})
         if url.path == "/e-se":
             q = {k: v[0] for k, v in parse_qs(url.query).items()}
-            dias = float(q.pop("dias", 1))
+            dias = numero_texto(q.pop("dias", "1"))
+            if dias is None or any(k in GEMEO.lim and numero_texto(v) is None for k, v in q.items()):
+                return self._json(400, {"erro": "dias e os limites precisam ser números (ex.: /e-se?dias=2&fanOnTemperature=26)"})
             with TRAVA:
                 return self._json(200, GEMEO.e_se(q, min(max(dias, 0.1), 7)))
         if url.path == "/saude":
@@ -780,6 +814,15 @@ class Servico(BaseHTTPRequestHandler):
         pass
 
 
+def numero_texto(texto):
+    """Número vindo da URL; None se não for (\"abc\", nan, inf)."""
+    try:
+        valor = float(texto)
+    except ValueError:
+        return None
+    return valor if math.isfinite(valor) else None
+
+
 def manter_contexto():
     """De minuto em minuto: relê limites e clima; garante a subscrição (o Orion pode ter reiniciado)."""
     while True:
@@ -793,6 +836,8 @@ def manter_contexto():
 
 
 if __name__ == "__main__":
+    if not TOKEN:
+        raise SystemExit("falta GEMEO_TOKEN (fiware/.env): rode python3 estufa/seguranca/criar_env.py")
     log(f"gêmeo em :{PORTA} · Orion {ORION} · tenant {TENANT['fiware-service']} · "
         f"cada medida = {DT / 60:.0f} min simulados · {'COMANDA' if COMANDA else 'só observa (sombra)'}")
     threading.Thread(target=manter_contexto, daemon=True).start()

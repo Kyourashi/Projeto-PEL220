@@ -199,7 +199,7 @@ O script faz os passos abaixo na ordem, para no primeiro erro e, no fim, mostra 
 2. Baixe o projeto em https://github.com/Kyourashi/Projeto-PEL220 → botão verde **Code** → **Download ZIP**, e extraia.
 3. Dê dois cliques em `estufa\subir.bat`.
 
-O `subir.bat` chama o `estufa/subir.ps1`, que faz o mesmo que o `subir.sh`. Se o PC não tiver Python, o `configurar.py` roda num contêiner `python:3.12-alpine`, que fala com a Base por `host.docker.internal`. No fim, a estufa em 3D abre no navegador. Na primeira vez, o Docker baixa as imagens, o que leva alguns minutos.
+O `subir.bat` chama o `estufa/subir.ps1`, que faz o mesmo que o `subir.sh`. Se o PC não tiver Python, o `configurar.py` roda num contêiner `python:3.12.16-alpine`, que fala com a Base por `host.docker.internal`. No fim, a estufa em 3D abre no navegador. Na primeira vez, o Docker baixa as imagens, o que leva alguns minutos.
 
 **Passo a passo** (o que o script faz):
 
@@ -219,7 +219,7 @@ docker compose restart grafana-estufa         # carrega o painel do arquivo
 
 **Para atualizar quem já tinha a versão anterior** (LDR, limites 24/28 °C): `git pull && bash estufa/subir.sh`. O script para a ESP32 antes do cadastro, porque o `configurar.py` percebe que o `dispositivo.json` mudou e reprovisiona a placa. O histórico fica.
 
-- **No Codespace:** aba **Portas** → porta **3002** → ícone do globo. O painel abre direto, sem login. Para editar, entre com `admin`/`admin`. Se a 3002 não estiver na lista (o link dá *HTTP ERROR 404*), clique em **Encaminhar uma Porta**, digite `3002` e aperte Enter.
+- **No Codespace:** aba **Portas** → porta **3002** → ícone do globo. O painel abre direto, sem login. Para editar, entre com `admin` e a `GRAFANA_SENHA_ADMIN` do `fiware/.env`. Se a 3002 não estiver na lista (o link dá *HTTP ERROR 404*), clique em **Encaminhar uma Porta**, digite `3002` e aperte Enter.
 - **O Codespace para sozinho após 30 min sem uso**, e a pilha para junto. Para a apresentação, aumente o tempo em GitHub → *Settings* → *Codespaces* → *Default idle timeout* (até 240 min). A mudança vale na próxima vez que o Codespace iniciar.
 - **Depois que o Codespace para, rode de novo `bash estufa/subir.sh`.** O desligamento é brusco. Sem correção, o Orion não voltaria (`container fiware-orion exited (1)`, com `PID-file ... found` no log), porque sobra um arquivo de PID de antes. O `docker-compose.override.yml` põe o `/tmp` do Orion em memória, e o arquivo some a cada partida.
 - **Para apresentar, suba a pilha uns 30 min antes:** o painel mostra os últimos 30 min, e o DLI só se estabiliza depois do primeiro "dia" simulado completo (20 min). Antes disso, ele projeta o que já passou e pode aparecer laranja.
@@ -744,14 +744,14 @@ docker cp mosquitto:/mosquitto/config/tls/ca.crt ca.crt
 No MQTTX, conecte em `localhost`, porta `8883`, com **SSL/TLS** ligado, *CA signed server certificate* e o `ca.crt` acima como CA File. Entre como `monitor`, com a `MQTT_SENHA_MONITOR` do `.env`, e assine `/json/estufa/+/attrs`. Pela linha de comando: `docker exec mosquitto mosquitto_sub -h localhost -p 8883 --cafile /mosquitto/config/tls/ca.crt -u monitor -P <senha> -t '/json/estufa/+/attrs' -v`.
 
 Além do broker:
-- **Portas sem login só neste computador.** O Orion (1026), o IoT Agent (4041), o MongoDB, o MySQL e o Cygnus são publicados só no `127.0.0.1`. Scripts, Postman e `configurar.py` continuam funcionando aqui, e outra máquina da rede não chega neles. O painel (3002), a estufa 3D (3003) e o gêmeo (3004) seguem abertos, para mostrar em outro aparelho.
+- **Portas sem login só neste computador.** O Orion (1026), o IoT Agent (4041), o MongoDB, o MySQL e o Cygnus são publicados só no `127.0.0.1`. Scripts, Postman e `configurar.py` continuam funcionando aqui, e outra máquina da rede não chega neles. O painel (3002), a estufa 3D (3003) e o gêmeo (3004) também: o gêmeo exige o `GEMEO_TOKEN` nos `POST`, e o painel lê o MySQL com um usuário que só faz `SELECT`. Para mostrar o painel e a estufa 3D em outro aparelho: `PUBLICAR_EM=0.0.0.0 bash estufa/subir.sh`.
 - **O gêmeo rejeita a medida impossível.** É o caso de uma medida fora da física, ou de um salto que o modelo não explica (mais de 6 desvios e mais de 3 °C num passo de 6 min). Ela não entra no filtro nem nas decisões, e aparece em `rejectedMeasurements` e `lastRejectedMeasurement`. Um salto de verdade se repete e se mantém: depois de 3 medidas coerentes, o gêmeo se ressincroniza. Detalhes em [`docs/modelo-ameacas.md`](../docs/modelo-ameacas.md).
 
 **Rodar de novo não apaga os números do artigo.** Os resultados usados no artigo ficam em `estufa/experimentos/resultados/` (e numa cópia em `artigo/dados/experimentos/`). Toda rodada nova grava em `estufa/experimentos/resultados/novas/`, que fica fora do git, e o `latencia.sh` recusa um rótulo que já existe ali.
 
 | Comando | O que faz | Resultado em |
 |---|---|---|
-| `bash estufa/seguranca/testar.sh` | faz o papel do atacante: medida falsa, comando falso, escuta, senha errada, espião na rede, broker falso… | na tela (17 de 17) |
+| `bash estufa/seguranca/testar.sh` | faz o papel do atacante: medida falsa, comando falso, escuta, senha errada, espião na rede, broker falso… | na tela (28 de 28) |
 | `bash estufa/experimentos/latencia.sh 100 10` | E1 e E2: latência da medida e do comando, contra a consulta periódica de 2 s. Tempo: medidas × 5 s + comandos × 2 s (100 e 10 ≈ 9 min; o artigo usou 1000 e 50, ≈ 85 min) | `resultados/novas/` |
 | `bash estufa/experimentos/repetir.sh 3 200 30` | repete as defesas e a latência e mede a variação entre as execuções (`variacao.py`), ≈ 1 h | `resultados/novas/` e a tabela na tela |
 | `py estufa/experimentos/persistencia.py` | erro da previsão de 1 h do gêmeo contra a persistência, no histórico do MySQL | na tela |

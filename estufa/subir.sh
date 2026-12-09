@@ -22,14 +22,14 @@ done
 [ -n "$PY" ] || { echo "Python 3 não encontrado. Instale em https://www.python.org/downloads/"; exit 1; }
 [ "${SEM_BUILD:-}" = 1 ] && BUILD="--no-build"     # só para testes sem acesso ao PyPI
 
-echo "== 0/5 Senhas do broker no fiware/.env (fora do git; as que existem não mudam)"
+echo "== 0/5 Senhas (broker, gêmeo, painel) no fiware/.env (fora do git; as que existem não mudam)"
 $PY ../estufa/seguranca/criar_env.py
 
 echo "== 1/5 Parando a ESP32 e o gravador do clima (voltam depois do cadastro)"
 docker compose stop esp32-estufa gravador-clima
 
 echo "== 2/5 Mosquitto, Orion, IoT Agent e Cygnus"
-docker compose up -d mosquitto                   # broker com TLS, senha e ACL (o certificado é criado antes, na 1ª vez)
+docker compose up -d --wait mosquitto            # broker com TLS, senha e ACL (o certificado é criado antes, na 1ª vez)
 docker compose up -d --wait orion
 docker compose up -d --wait iot-agent
 docker compose up -d --wait cygnus
@@ -38,15 +38,16 @@ echo "== 3/5 Estufa, cadastro da ESP32 e subscrições"
 $PY ../estufa/configurar.py
 
 echo "== 4/5 ESP32, gravador do clima, gêmeo digital, painel e estufa em 3D"
-docker compose up -d $BUILD esp32-estufa
-docker compose up -d $BUILD gravador-clima
-docker compose up -d --build gemeo               # gêmeo digital: só biblioteca padrão
-docker compose up -d grafana-estufa
+# --wait: cada um só passa quando o healthcheck dele responde (no lugar de esperar um tempo fixo)
+docker compose up -d --wait $BUILD esp32-estufa
+docker compose up -d $BUILD gravador-clima       # sem --wait: o healthcheck dele só fica verde depois da 1ª gravação
+docker compose up -d --wait --build gemeo        # gêmeo digital: só biblioteca padrão
+docker compose up -d --wait grafana-estufa       # antes, o mysql-leitor cria o usuário só de leitura do painel
 docker compose restart grafana-estufa            # carrega o painel do arquivo
-docker compose up -d --build estufa-3d           # só biblioteca padrão: o build não precisa do PyPI
+docker compose up -d --wait --build estufa-3d    # só biblioteca padrão: o build não precisa do PyPI
+docker compose up -d --wait grafana-estufa       # (de novo, só para esperar o restart)
 
 echo "== 5/5 Conferência"
-sleep 15
 docker compose ps --format "table {{.Name}}\t{{.Status}}"
 echo
 echo "Última medida da ESP32:"

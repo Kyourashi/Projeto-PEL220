@@ -33,6 +33,7 @@
 
 import json
 import os
+import pathlib
 import time
 import urllib.error
 import urllib.request
@@ -85,6 +86,7 @@ while True:
         clima = ler_provedor()
         status = gravar(clima)
         log(f"gravado ({status}):", {k: v["value"] for k, v in clima.items() if k not in ("id", "type", "location")})
+        pathlib.Path("/tmp/gravado").touch()   # o healthcheck do Compose confere a idade deste arquivo
         espera = INTERVALO
     except urllib.error.HTTPError as erro:
         log(f"recusado ({erro.code}), nova tentativa em 30 s:", erro.read().decode()[:300])

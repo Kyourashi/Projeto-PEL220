@@ -8,11 +8,11 @@ datasources:
     type: mysql
     access: proxy
     url: mysql-db:3306             # o MySQL visto de dentro da rede Docker (nome do serviço)
-    user: root
+    user: grafana_leitor           # só SELECT em estufa.* (serviço mysql-leitor do override; risco R4)
     jsonData:
       database: estufa
       maxOpenConns: 10
     secureJsonData:
-      password: "123"              # senha de laboratório da Base: não use em produção
+      password: $MYSQL_SENHA_GRAFANA # do fiware/.env, pelo ambiente do contêiner (o Grafana troca na leitura)
     isDefault: true
     editable: false

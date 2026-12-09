@@ -16,14 +16,14 @@ bash estufa/subir.sh          # Linux, macOS, Codespace ou Git Bash no Windows
 
 No Windows só com o Docker Desktop, sem Git nem Python: dois cliques em `estufa\subir.bat`.
 
-**A primeira subida demora:** o Docker baixa cerca de 6 GB de imagens (Cygnus, MySQL, MongoDB, Grafana, Orion…), o que leva de 10 a 30 minutos, conforme a internet. Nas próximas, com as imagens no disco, leva uns 3 minutos. Depois, abra o painel em http://localhost:3002, a estufa em 3D em http://localhost:3003 e o gêmeo em http://localhost:3004/estado. Para conferir as defesas: `bash estufa/seguranca/testar.sh` (17 de 17). Para parar sem perder o histórico: `cd fiware && docker compose stop`.
+**A primeira subida demora:** o Docker baixa cerca de 6 GB de imagens (Cygnus, MySQL, MongoDB, Grafana, Orion…), o que leva de 10 a 30 minutos, conforme a internet. Nas próximas, com as imagens no disco, leva uns 3 minutos. Depois, abra o painel em http://localhost:3002, a estufa em 3D em http://localhost:3003 e o gêmeo em http://localhost:3004/estado. Para conferir as defesas: `bash estufa/seguranca/testar.sh` (28 de 28). Para parar sem perder o histórico: `cd fiware && docker compose stop`.
 
 **Por que não só `docker compose up`.** O `subir.sh` é o `docker compose up` de cada serviço, na ordem certa, com três passos que um `up` sozinho não faz:
 1. cria o `fiware/.env` com senhas aleatórias para o broker. Elas ficam fora do git ([risco R3](docs/modelo-ameacas.md)), e sem elas o Compose se recusa a subir;
 2. cadastra a estufa, a ESP32 e as subscrições no Orion e no IoT Agent (`estufa/configurar.py`) **antes** de a ESP32 publicar. Se ela publicasse antes, o IoT Agent criaria uma entidade crua (`Thing:estufa001`, Aula 8);
 3. sobe só a estufa: a Base do professor (`fiware/docker-compose.yml`, intacta) tem outros serviços das aulas, como a `esp32-simulada` e o `controlador`, que não fazem parte do projeto.
 
-A sequência, se quiser rodar à mão (de `fiware/`): `docker compose up -d mosquitto`, `up -d --wait orion iot-agent cygnus`, `python3 ../estufa/configurar.py`, `up -d --build esp32-estufa gravador-clima gemeo grafana-estufa estufa-3d`. O passo a passo está em [`estufa/README.md`](estufa/README.md). Testado do zero, num clone limpo, em 9/12/2026: tudo subiu em 2 min 50 s, com 17 de 17 nas defesas e 135 de 135 no modelo de dados.
+A sequência, se quiser rodar à mão (de `fiware/`): `docker compose up -d mosquitto`, `up -d --wait orion iot-agent cygnus`, `python3 ../estufa/configurar.py`, `up -d --build esp32-estufa gravador-clima gemeo grafana-estufa estufa-3d`. O passo a passo está em [`estufa/README.md`](estufa/README.md). Testado do zero, num clone limpo, em 9/12/2026: tudo subiu em 2 min 50 s, com 17 de 17 nas defesas (hoje são 28 casos) e 135 de 135 no modelo de dados.
 
 ## Como funciona (diagrama)
 
@@ -184,18 +184,23 @@ A questão de pesquisa da Aula 8 (o custo do esquema do Cygnus) está em [`estuf
 
 ## Portas
 
-| Serviço | Porta |
-|---|---|
-| Orion (NGSI-v2) | 1026 |
-| IoT Agent (provisionamento) | 4041 |
-| Mosquitto (MQTT) | 8883 com TLS (estufa) · 1883 sem TLS (só o anônimo da Base) |
-| MongoDB | 27017 |
-| Cygnus | 5050 / 5080 |
-| MySQL | 3306 |
-| Grafana | 3000 (pronto: 3001 · painel da estufa: 3002) |
-| Estufa em 3D | 3003 |
-| Gêmeo digital | 3004 |
-| Controlador | 5001 (pronto: 5002) |
-| Clima externo | 3010 |
+O que o `subir.sh` sobe (a estufa). "Local" = só `127.0.0.1`: outra máquina da rede não chega.
+
+| Serviço | Porta | Quem alcança |
+|---|---|---|
+| Orion (NGSI-v2) | 1026 | local |
+| IoT Agent (provisionamento) | 4041 | local |
+| Mosquitto (MQTT) | 8883 com TLS (estufa) · 1883 sem TLS (só o anônimo da Base) | a rede |
+| MongoDB | 27017 | local |
+| Cygnus | 5050 / 5080 | local |
+| MySQL | 3306 | local |
+| Painel da estufa (Grafana) | 3002 (visitante só lê; admin com a `GRAFANA_SENHA_ADMIN` do `fiware/.env`) | local* |
+| Estufa em 3D | 3003 | local* |
+| Gêmeo digital | 3004 (os `POST` exigem o `GEMEO_TOKEN`) | local |
+| Clima externo | 3010 | a rede |
+
+\* Para mostrar a outro aparelho numa demonstração: `PUBLICAR_EM=0.0.0.0 bash estufa/subir.sh`.
+
+Da Base do professor, fora da estufa (sobem só à mão, nas Aulas 6 a 8): Grafana 3000, Grafana pronto 3001, Controlador 5001 e Controlador pronto 5002.
 
 Roteiro completo: [`docs/aula06/README.md`](docs/aula06/README.md) e [`fiware/README.md`](fiware/README.md).

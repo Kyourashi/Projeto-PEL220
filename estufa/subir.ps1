@@ -35,13 +35,14 @@ try {
         }
     }
 
-    # Senhas do broker no fiware\.env, fora do git (o mesmo que estufa/seguranca/criar_env.py faz, sem Python)
-    Write-Host '== 0/5 Senhas do broker no fiware\.env (as que existem não mudam)'
+    # Senhas (broker, gêmeo, painel) no fiware\.env, fora do git (o mesmo que estufa/seguranca/criar_env.py faz, sem Python)
+    Write-Host '== 0/5 Senhas (broker, gêmeo, painel) no fiware\.env (as que existem não mudam)'
     $envArq = Join-Path $raiz 'fiware\.env'
     $texto = if (Test-Path $envArq) { [IO.File]::ReadAllText($envArq) } else {
-        "# Senhas do broker MQTT da estufa: geradas pelo subir.ps1 (ou criar_env.py), FORA do git.`n" }
+        "# Senhas da estufa (broker, gêmeo, painel): geradas pelo subir.ps1 (ou criar_env.py), FORA do git.`n" }
     $gerador = [Security.Cryptography.RandomNumberGenerator]::Create()
-    foreach ($nome in 'MQTT_SENHA_IOTA', 'MQTT_SENHA_ESP32', 'MQTT_SENHA_MONITOR', 'MQTT_SENHA_TESTE') {
+    foreach ($nome in 'MQTT_SENHA_IOTA', 'MQTT_SENHA_ESP32', 'MQTT_SENHA_MONITOR', 'MQTT_SENHA_TESTE',
+                      'GEMEO_TOKEN', 'MYSQL_SENHA_GRAFANA', 'GRAFANA_SENHA_ADMIN') {
         if ($texto -notmatch "(?m)^$nome=") {
             $bytes = New-Object byte[] 18; $gerador.GetBytes($bytes)
             $senha = [Convert]::ToBase64String($bytes).Replace('+', '-').Replace('/', '_')
@@ -55,7 +56,7 @@ try {
     Rodar 'parar a ESP32' { docker compose stop esp32-estufa gravador-clima }
 
     Write-Host '== 2/5 Orion, IoT Agent e Cygnus (na primeira vez baixa as imagens: alguns minutos)'
-    Rodar 'subir o Mosquitto' { docker compose up -d mosquitto }
+    Rodar 'subir o Mosquitto' { docker compose up -d --wait mosquitto }
     Rodar 'subir o Orion' { docker compose up -d --wait orion }
     Rodar 'subir o IoT Agent' { docker compose up -d --wait iot-agent }
     Rodar 'subir o Cygnus' { docker compose up -d --wait cygnus }
@@ -64,24 +65,25 @@ try {
     if ($py) {
         Rodar 'configurar.py' { & $py (Join-Path $estufa 'configurar.py') }
     } else {
-        Write-Host '   (Python não encontrado: o configurar.py roda num contêiner python:3.12-alpine)'
+        Write-Host '   (Python não encontrado: o configurar.py roda num contêiner python:3.12.16-alpine)'
         # na rede do Docker: o Orion e o IoT Agent só aceitam este computador (127.0.0.1), não o host.docker.internal
         $proj = if ($env:COMPOSE_PROJECT_NAME) { $env:COMPOSE_PROJECT_NAME } else { 'fiware' }   # prefixo da rede do Compose
         Rodar 'configurar.py' { docker run --rm --network "${proj}_default" `
             -e ORION=http://orion:1026 -e IOTA=http://iot-agent:4041 -e CYGNUS_API=http://cygnus:5080 `
-            -e PYTHONUTF8=1 -v "${raiz}:/repo" -w /repo python:3.12-alpine python estufa/configurar.py }
+            -e PYTHONUTF8=1 -v "${raiz}:/repo" -w /repo python:3.12.16-alpine python estufa/configurar.py }
     }
 
     Write-Host '== 4/5 ESP32, gravador do clima, gêmeo digital, painel e estufa em 3D'
-    Rodar 'subir a ESP32' { docker compose up -d --build esp32-estufa }
+    # --wait: cada um só passa quando o healthcheck dele responde (no lugar de esperar um tempo fixo)
+    Rodar 'subir a ESP32' { docker compose up -d --wait --build esp32-estufa }
     Rodar 'subir o gravador do clima' { docker compose up -d --build gravador-clima }
-    Rodar 'subir o gêmeo' { docker compose up -d --build gemeo }
-    Rodar 'subir o Grafana' { docker compose up -d grafana-estufa }
+    Rodar 'subir o gêmeo' { docker compose up -d --wait --build gemeo }
+    Rodar 'subir o Grafana' { docker compose up -d --wait grafana-estufa }
     Rodar 'recarregar o painel' { docker compose restart grafana-estufa }
-    Rodar 'subir a estufa 3D' { docker compose up -d --build estufa-3d }
+    Rodar 'subir a estufa 3D' { docker compose up -d --wait --build estufa-3d }
+    Rodar 'esperar o painel' { docker compose up -d --wait grafana-estufa }
 
     Write-Host '== 5/5 Conferência'
-    Start-Sleep -Seconds 15
     docker compose ps --format 'table {{.Name}}\t{{.Status}}'
     Write-Host ''
     Write-Host 'Última medida da ESP32:'

@@ -43,7 +43,7 @@ Também falta:
   - os limites eram 1 s e 2 s.
 - **Gêmeo:** prevê a temperatura de 1 h à frente com **0,22 °C** de erro médio (n = 987), contra 1,02 °C da persistência.
 - **Acionadores:** os sensores colaterais acusaram **100 %** das medidas com a carga travada (1.523 de 1.523), sem nenhum alarme falso.
-- **Segurança:** com TLS, senha e ACL no broker, a medida falsa que o broker anônimo aceitava foi recusada e a senha deixou de aparecer para quem escuta a rede (**17 de 17** testes, contra 2 de 8). Mesmo com a senha certa, o gêmeo rejeita o salto falso de +8 °C.
+- **Segurança:** com TLS, senha e ACL no broker, a medida falsa que o broker anônimo aceitava foi recusada e a senha deixou de aparecer para quem escuta a rede (**28 de 28** testes, contra 2 de 8). Mesmo com a senha certa, o gêmeo rejeita o salto falso de +8 °C.
 - **Autonomia:** sem a rede por 60 s (24 h simuladas), a regra local agiu 16 vezes nos limites, e a placa reconectou em 1,6 s.
 - **TRL 4:** sistema integrado em laboratório, com o nó simulado.
 
@@ -156,7 +156,7 @@ Fonte: [`modelo-ameacas.md`](modelo-ameacas.md).
   - **plataforma:** portas sem login só no `127.0.0.1`;
   - **gêmeo:** rejeita a medida que o modelo não explica;
   - **segredos:** as senhas ficam fora do git, no `fiware/.env`.
-- Teste: 2 de 8 → 17 de 17. A medida falsa de 99,9 °C chegava ao Orion antes e foi recusada depois. Um espião no caminho via a senha em claro pela 1883; pela 8883, com TLS 1.3, ela não aparece, e um broker falso é recusado antes de receber qualquer byte. Com a senha certa, o salto de +8 °C chega ao Orion, mas o gêmeo a rejeita.
+- Teste: 2 de 8 → 28 de 28 (17 do broker e do gêmeo; 11 do token do gêmeo, do painel só leitura e das portas locais). A medida falsa de 99,9 °C chegava ao Orion antes e foi recusada depois. Um espião no caminho via a senha em claro pela 1883; pela 8883, com TLS 1.3, ela não aparece, e um broker falso é recusado antes de receber qualquer byte. Com a senha certa, o salto de +8 °C chega ao Orion, mas o gêmeo a rejeita.
 - Pontos únicos de falha e o processo sem rede: o broker; o E6 mostra a borda funcionando sem ele.
 - Riscos que ficam:
   - Orion e IoT Agent sem login, embora só neste computador;

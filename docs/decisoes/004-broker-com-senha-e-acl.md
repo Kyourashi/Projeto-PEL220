@@ -24,7 +24,7 @@ Depois da mudança, **9 de 9** (o nono caso, C3, confere que os exercícios da A
 - o serviço `certificados` (`estufa/certificados/gerar.sh`, OpenSSL num contêiner) cria a CA e o certificado do broker (curva P-256, válido para `mosquitto`, `localhost` e `127.0.0.1`) no volume `fiware_mqtt-tls`, na primeira subida. A chave não passa pela pasta do repositório;
 - a **1883** fica só para o anônimo da Base (`ccm130` e `pel220/#`), com um arquivo de senhas vazio (`per_listener_settings`): quem chega com usuário e senha é recusado. Um cliente da estufa mal configurado falha na hora, em vez de funcionar mandando a senha em claro.
 
-Com os casos A10 a A13 (senha certa na 1883, texto claro na 8883, espião no caminho, broker falso): **17 de 17**.
+Com os casos A10 a A13 (senha certa na 1883, texto claro na 8883, espião no caminho, broker falso): **17 de 17**. Depois, o mesmo teste ganhou os casos do gêmeo, do painel e das telas (A14 a A20, C5 a C8; [`modelo-ameacas.md`](../modelo-ameacas.md)): **28 de 28**.
 
 ## Alternativas
 - **Só senha e ACL, sem TLS** (a primeira versão desta decisão): fechava a falsificação, o comando falso e a escuta por assinatura, mas não a captura da senha na rede (A12).

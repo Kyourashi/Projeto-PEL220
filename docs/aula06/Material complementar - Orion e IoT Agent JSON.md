@@ -987,7 +987,7 @@ WHERE attrName = 'temperature'
   AND $__unixEpochFilter(recvTimeTs / 1000);
 ```
 
-![O painel pronto em http://localhost:3001, com o controlador pronto ligando e desligando o relé](fiware/grafana/painel_pronto.png)
+![O painel pronto em http://localhost:3001, com o controlador pronto ligando e desligando o relé](../../fiware/grafana/painel_pronto.png)
 
 *O painel pronto durante o teste: a temperatura sobe até 28 °C, o controlador liga o ventilador, ela cai até 24 °C, ele
 desliga — dois acionamentos, relé ligado metade do tempo. Captura feita com o Grafana 13.2.4 (ver abaixo); no 10.4

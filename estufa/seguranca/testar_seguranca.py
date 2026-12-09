@@ -21,9 +21,21 @@
        (o controle que prova que a captura funciona)
    A13 broker falso: certificado que não é da CA do laboratório → o cliente recusa no
        aperto de mão TLS, antes de mandar a senha
+   A14 notificação falsa no gêmeo (POST /notify sem o token): a medida que ligaria a
+       ventilação, a bomba e a névoa → 401 (risco R8)
+   A15 a mesma, com um token errado → 401
+   A16 recomeçar o gêmeo do zero (POST /reiniciar) sem o token → 401
+   A17 SQL de escrita pelo painel, como visitante anônimo (CREATE TABLE) → recusado:
+       a fonte de dados usa grafana_leitor, só SELECT (risco R4)
+   A18 ler outro banco pelo painel (mysql.user, os usuários do MySQL) → recusado
+   A19 entrar no painel como admin/admin → 401 (a senha vem do fiware/.env)
    C1  controle: o fluxo legítimo continua (o monitor recebe a medida da ESP32)
    C2  controle: a Base do professor (tenant ccm130) segue anônima
    C3  controle: as subscrições MQTT da Aula 7 (pel220/#) seguem anônimas
+   C5  controle: o Orion, com o token na subscrição, continua alimentando o gêmeo
+   C6  controle: o painel continua lendo o histórico (SELECT no banco estufa)
+   C7  controle: o admin entra com a senha do fiware/.env
+   C8  controle: /e-se com um número inválido devolve 400 e o gêmeo segue no ar
 
  Roda dentro da rede do Docker, com a imagem da ESP32 (que já tem o paho-mqtt):
      bash estufa/seguranca/testar.sh
@@ -34,6 +46,7 @@
 ============================================================================
 """
 
+import base64
 import json
 import os
 import socket
@@ -41,6 +54,7 @@ import ssl
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 
 import paho.mqtt.client as mqtt
@@ -50,10 +64,12 @@ CA = os.getenv("MQTT_CA", "/tls/ca.crt")               # a CA do laboratório (e
 FALSO = os.getenv("CERT_FALSO", "/falso")              # falso.crt e falso.key: o broker impostor do A13
 ORION = os.getenv("ORION", "http://orion:1026")
 GEMEO = os.getenv("GEMEO", "http://gemeo:3004")
+GRAFANA = os.getenv("GRAFANA", "http://grafana-estufa:3000")
 TENANT = {"fiware-service": "estufa", "fiware-servicepath": "/"}
 try:                                                   # do fiware/.env: no repositório não há senha
     SENHA_MONITOR = os.environ["MQTT_SENHA_MONITOR"]
     SENHA_ESP32 = os.environ["MQTT_SENHA_ESP32"]
+    SENHA_ADMIN = os.environ["GRAFANA_SENHA_ADMIN"]
 except KeyError:
     sys.exit("Faltam as senhas do broker: rode pelo bash estufa/seguranca/testar.sh (lê o fiware/.env)")
 FALSA = 99.9                                           # °C: a medida que o atacante tenta emplacar
@@ -141,6 +157,32 @@ def temperatura_no_orion():
 def estado_do_gemeo():
     with urllib.request.urlopen(f"{GEMEO}/estado", timeout=4) as r:
         return json.load(r)
+
+
+def http(metodo, url, corpo=None, cabecalhos=None, usuario=None):
+    """(status, texto) de um pedido HTTP; o 4xx/5xx também volta como status, não como exceção."""
+    dados = None if corpo is None else json.dumps(corpo).encode()
+    pedido = urllib.request.Request(url, data=dados, method=metodo,
+                                    headers={"Content-Type": "application/json", **(cabecalhos or {})})
+    if usuario:
+        pedido.add_header("Authorization", "Basic " + base64.b64encode(usuario.encode()).decode())
+    try:
+        with urllib.request.urlopen(pedido, timeout=6) as r:
+            return r.status, r.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as erro:
+        return erro.code, erro.read().decode("utf-8", "replace")
+
+
+def sql_no_painel(consulta):
+    """A consulta que um visitante anônimo manda pelo painel; devolve (status da consulta, erro ou None)."""
+    _, texto = http("POST", f"{GRAFANA}/api/ds/query",
+                    {"queries": [{"refId": "A", "datasource": {"uid": "mysql-estufa"}, "rawSql": consulta,
+                                  "format": "table"}], "from": "now-1h", "to": "now"})
+    try:
+        a = json.loads(texto)["results"]["A"]
+        return a.get("status"), a.get("error")
+    except (ValueError, KeyError):
+        return None, texto[:120]
 
 
 def registrar(codigo, ameaca, esperado, obtido, ok):
@@ -296,6 +338,49 @@ assinar(mon, "/json/estufa/estufa001/attrs")
 ok = chegou.wait(20)
 registrar("C1", "a ESP32 (com senha) continua publicando", "uma medida em até 20 s", "recebida" if ok else "nada", ok)
 mon.loop_stop(); mon.disconnect()
+
+# A14-A16: o gêmeo comanda a estufa; quem fala com ele sem o token leva 401 (risco R8)
+falsa_notif = {"subscriptionId": "falsa", "data": [{
+    "id": "urn:ngsi-ld:Device:ESP32-001", "type": "Device", "temperature": 35.0, "relativeHumidity": 0.3,
+    "vaporPressureDeficit": 3.9, "soilMoisture": 10.0, "outdoorIlluminance": 60000, "tankWaterVolume": 400,
+    "waterFlow": 0, "fanState": "OFF", "pumpState": "OFF", "lampState": "OFF", "mistState": "OFF"}]}
+st, _ = http("POST", f"{GEMEO}/notify", falsa_notif)
+registrar("A14", "notificação falsa no gêmeo (35 °C, solo seco: ventilação, bomba e névoa)", "401", st, st == 401)
+st, _ = http("POST", f"{GEMEO}/notify", falsa_notif, {"X-Gemeo-Token": "chute"})
+registrar("A15", "a mesma notificação com um token inventado", "401", st, st == 401)
+st, _ = http("POST", f"{GEMEO}/reiniciar", {"hora": 12})
+registrar("A16", "recomeçar o gêmeo do zero (POST /reiniciar) sem o token", "401", st, st == 401)
+
+# C5: o caminho legítimo (Orion -> gêmeo, com o token na subscrição) continua: chegam medidas novas
+a0 = json.loads(http("GET", f"{GEMEO}/saude")[1]).get("amostras", 0)
+a1 = a0
+for _ in range(20):                                    # a ESP32 mede a cada 5 s
+    time.sleep(1)
+    a1 = json.loads(http("GET", f"{GEMEO}/saude")[1]).get("amostras", 0)
+    if a1 != a0:
+        break
+registrar("C5", "o Orion continua alimentando o gêmeo (token na subscrição)", "medida nova em até 20 s",
+          f"amostras {a0} → {a1}", a1 != a0)
+
+# C8: entrada inválida no /e-se: 400, e o gêmeo continua no ar (antes, derrubava a conexão)
+st, _ = http("GET", f"{GEMEO}/e-se?dias=abc")
+st2, _ = http("GET", f"{GEMEO}/saude")
+registrar("C8", "o cenário /e-se com dias=abc", "400 e o /saude responde", f"{st}, /saude {st2}", st == 400 and st2 == 200)
+
+# A17-A19: o painel. O visitante anônimo pode mandar SQL pela API do Grafana: o usuário do banco é que limita
+st, erro = sql_no_painel("CREATE TABLE estufa.invasor (x INT)")
+registrar("A17", "visitante anônimo cria uma tabela pelo painel (SQL de escrita)", "recusado",
+          "recusado" if erro else f"aceito ({st})", bool(erro))
+st, erro = sql_no_painel("SELECT user, host FROM mysql.user")
+registrar("A18", "visitante anônimo lê os usuários do MySQL pelo painel", "recusado",
+          "recusado" if erro else f"aceito ({st})", bool(erro))
+st, erro = sql_no_painel("SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = 'estufa'")
+registrar("C6", "o painel continua lendo o banco estufa", "a consulta responde", erro or f"status {st}",
+          st == 200 and not erro)
+st, _ = http("GET", f"{GRAFANA}/api/user", usuario="admin:admin")
+registrar("A19", "entrar no painel como admin/admin", "401", st, st == 401)
+st, _ = http("GET", f"{GRAFANA}/api/user", usuario=f"admin:{SENHA_ADMIN}")
+registrar("C7", "o admin entra com a senha do fiware/.env", "200", st, st == 200)
 
 if os.getenv("RESUMO", "1") == "1":                   # o testar.sh soma com os testes das portas
     print(f"\n{sum(resultados)} de {len(resultados)} testes passaram", flush=True)

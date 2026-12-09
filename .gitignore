@@ -222,3 +222,6 @@ __marimo__/
 # Rodadas novas dos experimentos (latencia.sh, repetir.sh, falhas.py, autonomia.sh): os resultados
 # do artigo ficam em estufa/experimentos/resultados/ e não são regravados
 estufa/experimentos/resultados/novas/
+
+# O teste do modelo de dados grava o que leu aqui (modelo-dados/testar_modelo.py; --gravar atualiza os versionados)
+modelo-dados/exemplos/lidos-agora/

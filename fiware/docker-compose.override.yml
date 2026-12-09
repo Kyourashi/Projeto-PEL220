@@ -13,6 +13,10 @@
 #    docker compose up -d --build esp32-estufa
 #    docker compose up -d --build gravador-clima
 #    docker compose up -d grafana-estufa      # http://localhost:3002
+#
+#  Portas: as páginas (3002 painel, 3003 estufa 3D) saem só em 127.0.0.1. Para mostrar a outra
+#  máquina da rede, na demonstração: PUBLICAR_EM=0.0.0.0 bash estufa/subir.sh (risco R9).
+#  O gêmeo (3004) fica sempre em 127.0.0.1: o Orion fala com ele pela rede do Docker.
 # ==================================================================================
 
 services:
@@ -32,11 +36,37 @@ services:
 
   # As outras portas sem login da Base: o mesmo tratamento (só este computador)
   mongo-db:
+    image: mongo:6.0.28    # a Base diz mongo:6.0; a versão exata fixa o que foi testado
     ports: !override
       - "127.0.0.1:27017:27017"
   mysql-db:
+    image: mysql:8.0.46    # a Base diz mysql:8.0
     ports: !override
       - "127.0.0.1:3306:3306"
+
+  # --- Segurança: o painel lê o MySQL com um usuário que só lê (risco R4) -----------
+  mysql-leitor:
+    # Roda e sai: cria (ou atualiza a senha de) grafana_leitor, com SELECT só no banco estufa.
+    # O root/123 da Base fica só para o Cygnus, que grava; o Grafana não consegue apagar nem criar nada.
+    image: mysql:8.0.46    # a mesma imagem do banco: nada novo a baixar
+    container_name: mysql-leitor
+    restart: "no"
+    depends_on:
+      mysql-db:
+        condition: service_healthy
+    environment:
+      - MYSQL_PWD=123                              # a senha de root da Base (o banco só aceita este computador)
+      - SENHA=${MYSQL_SENHA_GRAFANA:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        mysql -h mysql-db -u root -e "
+        CREATE USER IF NOT EXISTS 'grafana_leitor'@'%' IDENTIFIED BY '$$SENHA';
+        ALTER USER 'grafana_leitor'@'%' IDENTIFIED BY '$$SENHA';
+        REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'grafana_leitor'@'%';
+        GRANT SELECT ON estufa.* TO 'grafana_leitor'@'%';"
+        && echo 'grafana_leitor: só SELECT em estufa.*'
+
   cygnus:
     ports: !override
       - "127.0.0.1:5050:5050"
@@ -49,12 +79,18 @@ services:
     # Para gerar de novo: docker volume rm fiware_mqtt-tls (com a pilha parada).
     build: ../estufa/certificados
     image: pel220/certificados:1.0
+    pull_policy: build     # imagem local: o Compose constrói, não procura no Docker Hub
     container_name: certificados
     restart: "no"
     volumes:
       - mqtt-tls:/tls
 
   mosquitto:
+    healthcheck:            # o broker atende? (publica no tópico livre do anônimo, na 1883)
+      test: ["CMD", "mosquitto_pub", "-h", "localhost", "-p", "1883", "-t", "pel220/saude", "-m", "ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     # Troca só o arquivo de configuração (mesmo caminho no contêiner): o da Base fica intacto.
     # 1883: só o anônimo, no tenant ccm130 da Base (Aulas 6 e 7), sem TLS.
     # 8883: o tenant estufa, com TLS (risco R2), usuário e senha. Teste: bash estufa/seguranca/testar.sh
@@ -136,6 +172,11 @@ services:
       - CONTROLE_PORTA=8081 # troca de modo sem recriar o contêiner (seletor das páginas, demo.sh); só na rede interna
     volumes:
       - mqtt-tls:/tls:ro    # só o ca.crt é usado: a placa confere o certificado do broker
+    healthcheck:            # a porta de controle da simulação responde
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8081/simulacao', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
 
   # --- O clima externo no histórico (tenant estufa) ---------------------------------
   gravador-clima:
@@ -156,6 +197,12 @@ services:
       - INTERVALO=900       # a Open-Meteo atualiza o "current" a cada 15 min
       - LATITUDE=-23.7245   # FEI, São Bernardo do Campo (as mesmas do clima-externo)
       - LONGITUDE=-46.5793
+    healthcheck:            # gravou nos últimos 20 min? (o arquivo é tocado a cada leitura gravada)
+      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/gravado') > 1200)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
 
   # --- A estufa em 3D: o "agora" lido do Orion -------------------------------------
   estufa-3d:
@@ -166,7 +213,7 @@ services:
     depends_on:
       - orion
     ports:
-      - "3003:3003"
+      - "${PUBLICAR_EM:-127.0.0.1}:3003:3003"     # risco R9: o seletor de modo e as falhas não têm login
     environment:
       - ORION=http://orion:1026
       - FIWARE_SERVICE=estufa
@@ -174,6 +221,12 @@ services:
       - PORTA=3003
       - ESP32_CONTROLE=http://esp32-estufa:8081   # o seletor de modo das páginas (só a ESP32 simulada tem)
       - GEMEO=http://gemeo:3004                   # ...que também recomeça o gêmeo do zero
+      - GEMEO_TOKEN=${GEMEO_TOKEN:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:3003/', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
 
   # --- O gêmeo digital (Aula 9) --------------------------------------------------------
   gemeo:
@@ -188,13 +241,14 @@ services:
     depends_on:
       - orion
     ports:
-      - "3004:3004"
+      - "127.0.0.1:3004:3004"                     # risco R8: o Orion entrega pela rede do Docker; de fora, nada
     environment:
       - ORION=http://orion:1026
       - FIWARE_SERVICE=estufa
       - FIWARE_SERVICEPATH=/
       - PORTA=3004
       - GEMEO_URL=http://gemeo:3004/notify   # nome do serviço: quem chama é o Orion, de dentro da rede
+      - GEMEO_TOKEN=${GEMEO_TOKEN:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}   # /notify e /reiniciar sem ele: 401
       - GEMEO_COMANDA=${GEMEO_COMANDA:-1}
       - INTERVALO=5         # o relógio da ESP32: cada medida vale 5 × 86 400 / 1 200 = 360 s simulados
       - PERIODO_LUZ=1200
@@ -207,23 +261,31 @@ services:
 
   # --- O painel do grupo (marco da Aula 8) -----------------------------------------
   grafana-estufa:
-    # http://localhost:3002 abre direto no painel da estufa (visitante só lê; admin/admin para editar).
+    # http://localhost:3002 abre direto no painel da estufa (visitante só lê). Para editar: admin, com a
+    # GRAFANA_SENHA_ADMIN do fiware/.env. A fonte de dados usa grafana_leitor (só SELECT), não o root.
     # Fonte de dados e painel carregados por provisionamento (estufa/grafana/).
     image: grafana/grafana:10.4.0
     hostname: grafana-estufa
     container_name: grafana-estufa
     depends_on:
-      mysql-db:
-        condition: service_healthy
+      mysql-leitor:
+        condition: service_completed_successfully
     ports:
-      - "3002:3000"
+      - "${PUBLICAR_EM:-127.0.0.1}:3002:3000"
     environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_SENHA_ADMIN:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}
+      - MYSQL_SENHA_GRAFANA=${MYSQL_SENHA_GRAFANA:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}   # o provisionamento lê daqui (mysql-estufa.yml)
       - GF_AUTH_ANONYMOUS_ENABLED=true
       - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
       - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/etc/grafana/paineis/painel_estufa.json
     volumes:
       - ../estufa/grafana/provisioning:/etc/grafana/provisioning:ro
       - ../estufa/grafana/paineis:/etc/grafana/paineis:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
 
 volumes:
   mqtt-tls:   # a CA e o certificado do broker (estufa/certificados/gerar.sh): fora do repositório

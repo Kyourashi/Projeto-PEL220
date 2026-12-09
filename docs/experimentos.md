@@ -20,7 +20,7 @@ Este documento corresponde à Seção VI do artigo e ao critério 6 da rubrica. 
 | E1 | Quanto tempo a medida leva da ESP32 ao consumidor? | RNF1: ≤ 1 s no p95 | **28 ms de mediana, p95 = 55 ms** (n = 1000) | consulta a cada 2 s: 1,06 s de mediana, p95 = 1,98 s | sim |
 | E2 | Quanto tempo o comando leva até a confirmação? | RNF2: ≤ 2 s no p95 | **85 ms de mediana, p95 = 219 ms** (n = 50) | — | sim |
 | E3 | O gêmeo prevê melhor que repetir o último valor? | RF6 | **0,22 °C** de erro médio em 1 h (n = 987) | persistência: 1,02 °C (n = 1015) | sim |
-| E4 | O broker e o gêmeo recusam o atacante? | RNF4 | **17 de 17** casos | a Base como veio: 2 de 8 | sim |
+| E4 | O broker, o gêmeo e o painel recusam o atacante? | RNF4 | **28 de 28** casos | a Base como veio: 2 de 8 | sim |
 | E5 | Os colaterais percebem o acionador que não obedece? | RF5 | **1.523 de 1.523** medidas com FALHA; 0 alarmes falsos em 1.750 (relé ligado, fases A e C) | relé sozinho: 0 de 1.523 | sim |
 | E6 | Sem a rede, a borda continua protegendo? | RNF3 | **16 ações** da regra em 60 s sem broker (24 h simuladas) | — | sim |
 
@@ -139,7 +139,7 @@ py estufa/experimentos/persistencia.py
 
 ## E4 · Segurança do broker (RNF4)
 
-`bash estufa/seguranca/testar.sh` faz o papel do atacante, em 17 casos (9 na primeira rodada; A7 a A9 e C4 entraram em 9/12/2026, e A10 a A13, os do TLS, no mesmo dia). O detalhe de cada caso está em [`modelo-ameacas.md`](modelo-ameacas.md#resultado-do-teste).
+`bash estufa/seguranca/testar.sh` faz o papel do atacante, em 28 casos (9 na primeira rodada; A7 a A9 e C4 entraram em 9/12/2026, A10 a A13, os do TLS, no mesmo dia, e A14 a A20 e C5 a C8, os do gêmeo, do painel e das telas, depois da revisão externa). As execuções da tabela de variação acima são de antes desses últimos, com 17 casos. O detalhe de cada caso está em [`modelo-ameacas.md`](modelo-ameacas.md#resultado-do-teste).
 
 | | Broker anônimo da Base | TLS + senha + ACL |
 |---|---|---|
@@ -150,7 +150,11 @@ py estufa/experimentos/persistencia.py
 | Orion, IoT Agent e bancos pela rede | abertos (`0.0.0.0`) | só `127.0.0.1` |
 | espião no caminho (repasse TCP) | a senha aparece em claro | TLS 1.3: a senha não aparece |
 | broker falso (certificado fora da CA) | o cliente entregava a senha | recusado no aperto de mão; 0 bytes ao impostor |
-| total | 2 de 8 | **17 de 17** |
+| notificação falsa no gêmeo, sem token | aceita: ligou ventilação, bomba e névoa | 401 |
+| SQL de escrita pelo painel, anônimo | aceito (`root`) | recusado (`grafana_leitor`) |
+| admin do painel com `admin`/`admin` | entrava | 401 |
+| gêmeo, painel e estufa 3D pela rede | abertos (`0.0.0.0`) | só `127.0.0.1` |
+| total | 2 de 8 | **28 de 28** |
 
 ## E5 · Falha forçada nos acionadores (RF5)
 

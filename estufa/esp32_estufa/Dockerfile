@@ -1,5 +1,6 @@
 # PEL220 - Projeto estufa: ESP32 simulada da estufa (DHT22, solo, LDR e dois relés, por MQTT)
-FROM python:3.12-slim
+# versão fixa: o build de hoje é o de amanhã (atualizar de propósito, conferindo os testes)
+FROM python:3.12.16-slim
 
 WORKDIR /app
 RUN pip install --no-cache-dir paho-mqtt==2.1.0

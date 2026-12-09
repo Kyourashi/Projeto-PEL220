@@ -25,11 +25,13 @@ O que faz, nesta ordem:
      - água na caixa entre 0 e a capacidade;
      - o alvo de cada Relationship existe;
      - não surgiu uma entidade Thing (dispositivo não provisionado);
-  6. grava o que o Orion devolveu em exemplos/*.lido.json.
+  6. grava o que o Orion devolveu em exemplos/lidos-agora/*.lido.json (fora do git: rodar o teste
+     não muda nenhum arquivo versionado). Com --gravar, atualiza os exemplos/*.lido.json do repositório.
 
 Uso (com orion e iot-agent no ar):
     cd fiware && docker compose up -d --wait iot-agent
-    python3 ../modelo-dados/testar_modelo.py
+    python3 ../modelo-dados/testar_modelo.py              # só confere
+    python3 ../modelo-dados/testar_modelo.py --gravar     # confere e atualiza os .lido.json versionados
 """
 
 import json
@@ -231,9 +233,12 @@ if "AgriGreenhouse" in lidos:
         teste(f"{nome} = {estufa[nome]['value']} (limite de controle)", g.get(nome, {}).get("value") == estufa[nome]["value"],
               g.get(nome))
 
+destino = AQUI / "exemplos" if "--gravar" in sys.argv else AQUI / "exemplos" / "lidos-agora"
+destino.mkdir(exist_ok=True)
 for tipo, e in lidos.items():
-    (AQUI / "exemplos" / f"{tipo}.lido.json").write_text(json.dumps(e, indent=2, ensure_ascii=False) + "\n",
-                                                         encoding="utf-8", newline="\n")
+    (destino / f"{tipo}.lido.json").write_text(json.dumps(e, indent=2, ensure_ascii=False) + "\n",
+                                               encoding="utf-8", newline="\n")
+print(f"lido de volta gravado em {destino.relative_to(AQUI.parent).as_posix()}/")
 
 print(f"\n{'OK' if falhas == 0 else 'FALHOU'}: {total} verificações, {falhas} falha(s)")
 sys.exit(1 if falhas else 0)

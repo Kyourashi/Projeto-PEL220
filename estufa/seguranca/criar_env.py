@@ -1,5 +1,6 @@
 """
-PEL220 - Estufa: cria o fiware/.env com senhas aleatórias para o broker (risco R3, docs/modelo-ameacas.md).
+PEL220 - Estufa: cria o fiware/.env com senhas aleatórias (risco R3, docs/modelo-ameacas.md): as do broker,
+o token do gêmeo e as do painel (o leitor do MySQL e o admin do Grafana).
 
     python3 estufa/seguranca/criar_env.py
 
@@ -17,10 +18,13 @@ SENHAS = {
     "MQTT_SENHA_ESP32": "a ESP32 da estufa (usuário estufa001)",
     "MQTT_SENHA_MONITOR": "só leitura das medidas: MQTTX, testes e experimentos (usuário monitor)",
     "MQTT_SENHA_TESTE": "o teste do modelo de dados (usuário teste, chave estufateste)",
+    "GEMEO_TOKEN": "o gêmeo só aceita /notify e /reiniciar com este token (o Orion o manda pela subscrição)",
+    "MYSQL_SENHA_GRAFANA": "o usuário só de leitura do MySQL (grafana_leitor) que o painel usa",
+    "GRAFANA_SENHA_ADMIN": "o admin do painel da estufa (http://localhost:3002/login)",
 }
 
 texto = ENV.read_text(encoding="utf-8") if ENV.exists() else (
-    "# Senhas do broker MQTT da estufa: geradas por estufa/seguranca/criar_env.py, FORA do git.\n"
+    "# Senhas da estufa (broker, gêmeo, painel): geradas por estufa/seguranca/criar_env.py, FORA do git.\n"
     "# Para trocar uma: apague a linha, rode o script de novo e suba a pilha (bash estufa/subir.sh).\n")
 existentes = {linha.split("=", 1)[0].strip() for linha in texto.splitlines() if "=" in linha and not linha.lstrip().startswith("#")}
 novas = [nome for nome in SENHAS if nome not in existentes]

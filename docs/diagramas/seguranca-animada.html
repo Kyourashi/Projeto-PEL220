@@ -97,7 +97,7 @@ th{font-weight:600;color:var(--mute);font-size:13px}
 </head>
 <body>
 <div class="band">
-<h1>TLS, senha, ACL e um gêmeo desconfiado recusam o ataque que a estufa aberta aceitava: 17 de 17 testes</h1>
+<h1>TLS, senha, ACL e um gêmeo desconfiado recusam o ataque que a estufa aberta aceitava: os 17 testes do broker e do gêmeo (o teste completo, com o painel e as portas, tem 28: 28 de 28)</h1>
 <p class="lead">Todo pacote MQTT da estufa passa pelo Mosquitto, cifrado com <b>TLS</b> na porta 8883: quem escuta a rede não lê a senha nem as medidas, e a placa só aceita o broker de verdade. Lá dentro, ele confere duas coisas: <b>quem é</b> (senha, com hash PBKDF2) e <b>o que essa pessoa pode fazer</b> (ACL por usuário). Se a senha vazar, o <b>gêmeo</b> ainda rejeita a medida que o modelo não explica. Escolha um caso e veja o pacote passar ou voltar; troque para “Antes” para ver a estufa como a Base veio.</p>
 
 <div class="bar">
@@ -178,7 +178,7 @@ th{font-weight:600;color:var(--mute);font-size:13px}
   <li><b>R1 · Orion e IoT Agent sem login (reduzido)</b>Agora só atendem este computador e a rede Docker. Próximo passo: Keyrock + Wilma na frente do Orion.</li>
   <li><b>R2 · MQTT sem TLS (fechado)</b>A estufa fala só pela 8883, com TLS e a CA do laboratório (A10 a A13). A 1883 fica só para o anônimo da Base. Próximo passo: certificado por placa (mTLS).</li>
   <li><b>R3 · Senhas no repositório (fechado)</b>Cada instalação gera as suas no <code>fiware/.env</code>, fora do git. As antigas do histórico não valem mais.</li>
-  <li><b>R4 · Grafana com a senha da Base (reduzido)</b>O MySQL já não atende a rede. Próximo passo: trocar admin/admin.</li>
+  <li><b>R4 · Painel (fechado)</b>O Grafana lê o MySQL com um usuário só de leitura, e o admin tem a senha do .env.</li>
   <li><b>R5 · Broker é ponto único de falha</b>Sem ele, a regra local da ESP32 segue controlando a estufa (experimento E6).</li>
   <li><b>R6 · Senha na flash da placa</b>Quem tiver a placa na mão lê a senha. O gêmeo segura o salto falso, mas não uma deriva lenta e plausível. Próximo passo: secure boot.</li>
   <li><b>R7 · A medida falsa ainda vai ao histórico</b>O gêmeo a rejeita, mas o Orion e o MySQL a guardam. Próximo passo: certificado por nó (mTLS).</li>

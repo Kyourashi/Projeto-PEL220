@@ -113,7 +113,8 @@ As faixas, as fórmulas e a origem de cada número estão em [`../estufa/README.
 
 - `exemplos/AgriGreenhouse.json` e `exemplos/WeatherObserved.json`: o que a aplicação envia ao Orion (`POST /v2/op/update`). No projeto rodando, a `WeatherObserved` é gravada pelo `gravador-clima`, no mesmo formato.
 - `provisionamento/grupo.json` e `provisionamento/dispositivo.json`: o grupo de serviço e a ESP32 no IoT Agent.
-- `exemplos/*.lido.json`: o que o Orion devolveu no teste, no formato normalizado.
+- `exemplos/*.lido.json`: o que o Orion devolveu no teste, no formato normalizado (a versão do artigo).
+  Cada rodada do teste grava em `exemplos/lidos-agora/`, fora do git; `--gravar` atualiza estes.
 
 ## Teste: aceito pelo Orion e lido de volta
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # PEL220 - Estufa: testa as defesas contra as ameaças de docs/modelo-ameacas.md.
 #     bash estufa/seguranca/testar.sh
-# 1. Broker e gêmeo (A1-A7, A10-A13, C1-C3): roda na rede do Docker, com a imagem da ESP32 (que já tem o
-#    paho-mqtt), as senhas do fiware/.env e o certificado da CA (volume fiware_mqtt-tls).
-# 2. Portas (A8, A9, C4): roda aqui, no computador que publica as portas.
+# 1. Broker, gêmeo e painel (A1-A7, A10-A19, C1-C3, C5-C8): roda na rede do Docker, com a imagem da ESP32
+#    (que já tem o paho-mqtt), as senhas do fiware/.env e o certificado da CA (volume fiware_mqtt-tls).
+# 2. Portas (A8, A9, A20, C4): roda aqui, no computador que publica as portas.
 set -e -o pipefail
 AQUI="$(cd "$(dirname "$0")" && pwd)"
 RAIZ="$(cd "$AQUI/../.." && pwd)"
@@ -27,7 +27,7 @@ docker run --rm --network "${PROJ}_default" -e PYTHONUNBUFFERED=1 -e RESUMO=0 --
   --entrypoint python pel220/esp32-estufa:1.0 /seguranca/testar_seguranca.py \
   | tee "$SAIDA" || true
 n=$(grep -cE '^(PASSOU|FALHOU)' "$SAIDA" || true)
-[ "$n" -ge 14 ] || echo "FALHOU  --  o teste do broker e do gêmeo não rodou até o fim ($n de 14 linhas)" | tee -a "$SAIDA"
+[ "$n" -ge 24 ] || echo "FALHOU  --  o teste do broker, do gêmeo e do painel não rodou até o fim ($n de 24 linhas)" | tee -a "$SAIDA"
 
 registrar() {   # código, ameaça, esperado, obtido, ok (0 = passou)
   if [ "$5" = 0 ]; then r=PASSOU; else r=FALHOU; fi
@@ -50,6 +50,11 @@ registrar A8 "Orion (1026) e IoT Agent (4041), sem login, abertos para a rede" "
 ok=0; so_local db-mongo db-mysql fiware-cygnus || ok=1
 registrar A9 "MongoDB, MySQL e Cygnus abertos para a rede" "só em 127.0.0.1" \
   "$(enderecos db-mongo db-mysql fiware-cygnus)" $ok
+# A20: as páginas e o gêmeo. O gêmeo (3004) sempre só aqui; o painel (3002) e a estufa 3D (3003) também,
+# a menos que PUBLICAR_EM as abra de propósito para uma demonstração (aí o teste avisa)
+ok=0; so_local gemeo grafana-estufa estufa-3d || ok=1
+registrar A20 "gêmeo (3004), painel (3002) e estufa 3D (3003) abertos para a rede" "só em 127.0.0.1" \
+  "$(enderecos gemeo grafana-estufa estufa-3d)" $ok
 # C4: este computador continua usando o Orion (configurar.py, Postman, experimentos)
 if curl -sf --max-time 5 http://localhost:1026/version >/dev/null; then ok=0; obtido="respondeu"; else ok=1; obtido="sem resposta"; fi
 registrar C4 "o Orion continua atendendo este computador" "GET localhost:1026/version responde" "$obtido" $ok
