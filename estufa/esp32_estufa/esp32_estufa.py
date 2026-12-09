@@ -100,6 +100,8 @@
  Variáveis de ambiente (padrão entre parênteses):
    DEVICE_ID (estufa001)  APIKEY (estufa)  MQTT_HOST (mosquitto)  MQTT_PORT (1883)
    MQTT_USUARIO e MQTT_SENHA (vazios: anônimo; o broker da estufa exige os dois, estufa/mosquitto/acl)
+   MQTT_CA (vazio: sem TLS): o certificado da CA; com ele, a conexão é TLS e o broker tem de provar
+     quem é (a estufa usa 8883 e /tls/ca.crt: a senha não passa em claro, risco R2)
    INTERVALO (5) s · LIGA_VENT (24) · DESLIGA_VENT (22) · LIGA_BOMBA (30)
    DESLIGA_BOMBA (45) · LIGA_LUZ (15000) lx · DESLIGA_LUZ (20000) lx · NOITE_LUX (500) lx
    LIGA_NEBLINA (1.25) kPa · DESLIGA_NEBLINA (0.95) kPa
@@ -135,6 +137,7 @@ BROKER = os.getenv("MQTT_HOST", "mosquitto")
 PORTA = int(os.getenv("MQTT_PORT", "1883"))
 USUARIO = os.getenv("MQTT_USUARIO", "")                 # o broker da estufa exige senha (estufa/mosquitto/acl)
 SENHA = os.getenv("MQTT_SENHA", "")
+CA = os.getenv("MQTT_CA", "")                          # com a CA, TLS (estufa/certificados/gerar.sh)
 INTERVALO = float(os.getenv("INTERVALO", "5"))          # o DHT22 real exige no mínimo 2 s
 LIGA_VENT = float(os.getenv("LIGA_VENT", "24"))
 DESLIGA_VENT = float(os.getenv("DESLIGA_VENT", "22"))
@@ -563,6 +566,8 @@ cliente.on_connect = ao_conectar
 cliente.on_message = ao_receber
 if USUARIO:
     cliente.username_pw_set(USUARIO, SENHA)
+if CA:                                                  # TLS 1.2+, conferindo o certificado e o nome do broker
+    cliente.tls_set(ca_certs=CA)
 
 while True:                                             # o broker pode subir depois da placa
     try:

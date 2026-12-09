@@ -24,7 +24,7 @@ Cada requisito tem número, para ser verificado em [`experimentos.md`](experimen
 | RNF1 | Medida da ESP32 até o consumidor (notificação do Orion) em ≤ 1 s no p95 | E1 |
 | RNF2 | Comando do Orion até a confirmação da ESP32 em ≤ 2 s no p95 | E2 |
 | RNF3 | Sem a rede, a borda continua aplicando as regras de proteção | E6 |
-| RNF4 | Só a ESP32 autenticada publica as medidas da estufa; só o IoT Agent manda comandos | E4 ([`modelo-ameacas.md`](modelo-ameacas.md)) |
+| RNF4 | Só a ESP32 autenticada publica as medidas da estufa; só o IoT Agent manda comandos; nenhuma senha nem medida da estufa passa em texto claro na rede | E4 ([`modelo-ameacas.md`](modelo-ameacas.md)) |
 | RNF5 | Sincronização com 4 a 10 amostras por tempo de subida da estufa (Aula 2) | 5,5 amostras (τ = 15 min ventilada, uma medida a cada 6 min simulados) |
 | RNF6 | A pilha sobe com um comando, seguindo só o README | `bash estufa/subir.sh` ou `estufa\subir.bat` |
 
@@ -37,7 +37,7 @@ O diagrama de blocos e o de sequência estão no [README da raiz](../README.md#c
 ```
  CAMPO (borda)                     PLATAFORMA FIWARE (Docker)                         HISTÓRICO
  sensores ─► ESP32-001 ─MQTT─► Mosquitto ─► IoT Agent JSON ─NGSI─► Orion ─subscr.─► Cygnus ─► MySQL ─► Grafana
- colaterais ┘   │  ▲   (senha + ACL)                                   │  ▲  └─subscr.─► Gêmeo digital
+ colaterais ┘   │  ▲ (TLS, senha + ACL)                                │  ▲  └─subscr.─► Gêmeo digital
  relés ◄────────┘  └──────────── comandos (MQTT) ◄── IoT Agent ◄───────┘  └──── PATCH (estado, comandos)
                                                   clima-externo ─► gravador-clima ─► Orion
 ```
@@ -71,6 +71,6 @@ O diagrama de blocos e o de sequência estão no [README da raiz](../README.md#c
 | [001](decisoes/001-mqtt-no-no.md) | Protocolo do nó | MQTT + IoT Agent JSON | HTTP direto no Orion |
 | [002](decisoes/002-onde-decidir.md) | Onde decidir | regra na borda + gêmeo que antecipa | tudo no gêmeo (nuvem) |
 | [003](decisoes/003-historico-cygnus-mysql.md) | Histórico | Cygnus + MySQL | QuantumLeap + CrateDB |
-| [004](decisoes/004-broker-com-senha-e-acl.md) | Segurança do broker | senha + ACL por usuário | TLS com certificado por nó |
+| [004](decisoes/004-broker-com-senha-e-acl.md) | Segurança do broker | TLS (8883) + senha + ACL por usuário | certificado por nó (mTLS) |
 | [005](decisoes/005-sensores-colaterais.md) | Confirmar os acionadores | sensor colateral por acionador | confiar no estado do relé |
 | [006](decisoes/006-consumidor-por-subscricao.md) | Como o gêmeo recebe as medidas | subscrição (push) | consulta periódica (polling) |

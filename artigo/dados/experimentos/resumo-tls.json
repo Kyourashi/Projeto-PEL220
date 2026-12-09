@@ -1,0 +1,79 @@
+{
+  "rotulo": "tls",
+  "inicio": "2026-12-09T17:25:52",
+  "duracao_s": 1036,
+  "intervalo_mediano_entre_medidas_ms": 5001,
+  "esp32_ao_broker_entregar": {
+    "n": 200,
+    "mediana": 1.8,
+    "p95": 2.5,
+    "p99": 3.0,
+    "media": 1.8,
+    "desvio": 0.8,
+    "min": 0.9,
+    "max": 11.8
+  },
+  "esp32_ao_iot_agent": {
+    "n": 200,
+    "mediana": 16.0,
+    "p95": 44.0,
+    "p99": 81.0,
+    "media": 20.8,
+    "desvio": 12.7,
+    "min": 11.0,
+    "max": 90.0
+  },
+  "esp32_a_notificacao_do_orion": {
+    "n": 200,
+    "mediana": 31.1,
+    "p95": 81.7,
+    "p99": 117.8,
+    "media": 38.9,
+    "desvio": 19.5,
+    "min": 22.5,
+    "max": 135.4
+  },
+  "iot_agent_a_notificacao": {
+    "n": 200,
+    "mediana": 15.4,
+    "p95": 37.6,
+    "p99": 46.8,
+    "media": 18.0,
+    "desvio": 7.8,
+    "min": 11.0,
+    "max": 53.6
+  },
+  "linha_de_base_consulta_http_2s_ate_perceber": {
+    "n": 197,
+    "mediana": 1106.8,
+    "p95": 2009.7,
+    "p99": 2178.2,
+    "media": 1112.3,
+    "desvio": 581.5,
+    "min": 61.6,
+    "max": 2203.0
+  },
+  "linha_de_base_consulta_http_2s_medidas_nunca_vistas": 3,
+  "linha_de_base_consulta_http_2s_idade_do_valor_lido": {
+    "n": 485,
+    "mediana": 2621.4,
+    "p95": 4874.0,
+    "p99": 5064.7,
+    "media": 2601.5,
+    "desvio": 1447.1,
+    "min": 61.6,
+    "max": 5192.2
+  },
+  "comando_ida_e_volta": {
+    "n": 30,
+    "mediana": 79.8,
+    "p95": 132.2,
+    "p99": 158.0,
+    "media": 85.5,
+    "desvio": 19.4,
+    "min": 64.8,
+    "max": 158.0
+  },
+  "comandos_sem_resposta_em_10s": 0,
+  "medidas_perdidas_no_orion": 0
+}

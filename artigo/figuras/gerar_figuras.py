@@ -110,7 +110,7 @@ def arquitetura():
     # plataforma: três colunas (MQTT, tradução, contexto) e o histórico embaixo
     col = {"mqtt": 29, "iota": 47, "orion": 66}
     larg = 14.5
-    caixa(ax, col["mqtt"], 15.5, larg, 10, "Mosquitto 2.0", "MQTT 1883\nsenha + ACL\npor usuário")
+    caixa(ax, col["mqtt"], 15.5, larg, 10, "Mosquitto 2.0", "MQTT 8883, TLS\nsenha + ACL\npor usuário")
     caixa(ax, col["iota"], 15.5, larg, 10, "IoT Agent 3.7", "JSON\nMQTT → NGSI-v2\ne volta")
     caixa(ax, col["orion"], 15.5, larg, 10, "Orion 4.1", "contexto atual\n(o agora)\ntenant estufa")
     caixa(ax, col["mqtt"], 29.5, larg, 8.5, "Telas 3D e SVG", "consulta a cada 2 s\ndiagrama ao vivo")

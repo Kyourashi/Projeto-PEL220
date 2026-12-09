@@ -721,7 +721,7 @@ Por isso, no tenant `estufa`, o `gravador-clima` faz a troca:
 
 ## Segurança do broker e experimentos (Aula 9)
 
-O Mosquitto da estufa pede **usuário e senha** e aplica uma **ACL por usuário** (`estufa/mosquitto/`):
+O Mosquitto da estufa fala **MQTT com TLS na porta 8883**, pede **usuário e senha** e aplica uma **ACL por usuário** (`estufa/mosquitto/`). A porta 1883 continua, só para o anônimo da Base do professor:
 
 | Usuário | Senha (no `fiware/.env`) | Pode |
 |---|---|---|
@@ -729,9 +729,19 @@ O Mosquitto da estufa pede **usuário e senha** e aplica uma **ACL por usuário*
 | `iotagent` | `MQTT_SENHA_IOTA` | tudo |
 | `monitor` | `MQTT_SENHA_MONITOR` | só ler as medidas (MQTTX, testes) |
 | `teste` | `MQTT_SENHA_TESTE` | só a chave `estufateste` (`modelo-dados/testar_modelo.py`) |
-| anônimo | — | só o tenant da Base (`/json/ccm130/#`) e as subscrições da Aula 7 (`pel220/#`) |
+| anônimo | — | só na 1883, sem TLS: o tenant da Base (`/json/ccm130/#`) e as subscrições da Aula 7 (`pel220/#`). Na 1883, quem se identifica com usuário é recusado |
 
-**As senhas não estão no repositório.** Na primeira vez, o `subir.sh` (ou o `subir.ps1`) cria o `fiware/.env` com senhas aleatórias. O arquivo fica fora do git, e as senhas dele não mudam nas próximas vezes. Para criar o arquivo sem subir a pilha: `python3 estufa/seguranca/criar_env.py`. O Mosquitto gera o arquivo de senhas (hash PBKDF2) a cada partida, a partir desse `.env`. Sem o `.env`, o `docker compose` avisa e não sobe. Para olhar as medidas no MQTTX, conecte em `localhost:1883` como `monitor`, com a `MQTT_SENHA_MONITOR` do `.env`, e assine `/json/estufa/+/attrs`.
+**As senhas não estão no repositório.** Na primeira vez, o `subir.sh` (ou o `subir.ps1`) cria o `fiware/.env` com senhas aleatórias. O arquivo fica fora do git, e as senhas dele não mudam nas próximas vezes. Para criar o arquivo sem subir a pilha: `python3 estufa/seguranca/criar_env.py`. O Mosquitto gera o arquivo de senhas (hash PBKDF2) a cada partida, a partir desse `.env`. Sem o `.env`, o `docker compose` avisa e não sobe.
+
+**O TLS e o certificado.** Na primeira subida, o serviço `certificados` (`estufa/certificados/gerar.sh`) cria a CA do laboratório e o certificado do broker (válido para `mosquitto`, `localhost` e `127.0.0.1`) no volume `fiware_mqtt-tls`, fora do repositório. Nas outras subidas, ele só confere a validade e renova o certificado quando faltam 30 dias. Quem conecta confere o broker com o `ca.crt`: um broker falso não recebe a senha (teste A13). Para gerar tudo de novo: `docker compose down`, `docker volume rm fiware_mqtt-tls` e `bash estufa/subir.sh`.
+
+**Olhar as medidas no MQTTX.** Copie o certificado da CA para este computador:
+
+```bash
+docker cp mosquitto:/mosquitto/config/tls/ca.crt ca.crt
+```
+
+No MQTTX, conecte em `localhost`, porta `8883`, com **SSL/TLS** ligado, *CA signed server certificate* e o `ca.crt` acima como CA File. Entre como `monitor`, com a `MQTT_SENHA_MONITOR` do `.env`, e assine `/json/estufa/+/attrs`. Pela linha de comando: `docker exec mosquitto mosquitto_sub -h localhost -p 8883 --cafile /mosquitto/config/tls/ca.crt -u monitor -P <senha> -t '/json/estufa/+/attrs' -v`.
 
 Além do broker:
 - **Portas sem login só neste computador.** O Orion (1026), o IoT Agent (4041), o MongoDB, o MySQL e o Cygnus são publicados só no `127.0.0.1`. Scripts, Postman e `configurar.py` continuam funcionando aqui, e outra máquina da rede não chega neles. O painel (3002), a estufa 3D (3003) e o gêmeo (3004) seguem abertos, para mostrar em outro aparelho.
@@ -739,7 +749,7 @@ Além do broker:
 
 | Comando | O que faz | Resultado em |
 |---|---|---|
-| `bash estufa/seguranca/testar.sh` | faz o papel do atacante: medida falsa, comando falso, escuta, senha errada… | na tela (13 de 13) |
+| `bash estufa/seguranca/testar.sh` | faz o papel do atacante: medida falsa, comando falso, escuta, senha errada, espião na rede, broker falso… | na tela (17 de 17) |
 | `bash estufa/experimentos/latencia.sh 1000 50 normal` | E1 e E2: latência da medida e do comando, contra a consulta periódica de 2 s | `estufa/experimentos/resultados/` |
 | `py estufa/experimentos/persistencia.py` | erro da previsão de 1 h do gêmeo contra a persistência, no histórico do MySQL | na tela |
 | `py estufa/experimentos/falhas.py` | E5: trava as quatro cargas e confere o `FALHA` dos colaterais | `resultados/falhas.json` |

@@ -20,7 +20,7 @@ Este documento corresponde à Seção VI do artigo e ao critério 6 da rubrica. 
 | E1 | Quanto tempo a medida leva da ESP32 ao consumidor? | RNF1: ≤ 1 s no p95 | **28 ms de mediana, p95 = 55 ms** (n = 1000) | consulta a cada 2 s: 1,06 s de mediana, p95 = 1,98 s | sim |
 | E2 | Quanto tempo o comando leva até a confirmação? | RNF2: ≤ 2 s no p95 | **85 ms de mediana, p95 = 219 ms** (n = 50) | — | sim |
 | E3 | O gêmeo prevê melhor que repetir o último valor? | RF6 | **0,22 °C** de erro médio em 1 h (n = 987) | persistência: 1,02 °C (n = 1015) | sim |
-| E4 | O broker e o gêmeo recusam o atacante? | RNF4 | **13 de 13** casos | a Base como veio: 2 de 8 | sim |
+| E4 | O broker e o gêmeo recusam o atacante? | RNF4 | **17 de 17** casos | a Base como veio: 2 de 8 | sim |
 | E5 | Os colaterais percebem o acionador que não obedece? | RF5 | **1.523 de 1.523** medidas com FALHA; 0 alarmes falsos em 1.750 (relé ligado, fases A e C) | relé sozinho: 0 de 1.523 | sim |
 | E6 | Sem a rede, a borda continua protegendo? | RNF3 | **16 ações** da regra em 60 s sem broker (24 h simuladas) | — | sim |
 
@@ -59,6 +59,19 @@ py estufa/experimentos/figuras.py normal                 # a figura
 **Sob carga (20x, uma medida a cada 0,25 s, n = 1000).** A notificação ficou em 39 ms de mediana e 160 ms de p95. O p99 subiu para 744 ms e o máximo para 1,3 s; uma medida se perdeu no Orion. A consulta a cada 2 s **nunca viu 882 das 1000 medidas**: com medidas mais rápidas que a consulta, o polling não serve a um estimador que precisa de todas as amostras ([ADR 006](decisoes/006-consumidor-por-subscricao.md)). Figura: `resultados/figuras/cdf-carga-20x.png`.
 
 **Leitura.** O p95 de 55 ms usa 5,5 % do limite de 1 s e 1,1 % do intervalo entre medidas. O tempo se divide quase igualmente entre o IoT Agent e o Orion; o broker custa menos de 3 ms. A subscrição é 38 vezes mais rápida que a consulta na mediana e não perde medida.
+
+### O custo do TLS (9/12/2026)
+
+Os números acima foram medidos em 7/12, com o MQTT sem TLS. Depois que o broker passou a exigir TLS na 8883 ([ADR 004](decisoes/004-broker-com-senha-e-acl.md)), o mesmo script rodou de novo, mais curto (`bash estufa/experimentos/latencia.sh 200 30 tls`):
+
+| Trecho (carga normal) | Sem TLS (n = 1000) | Com TLS (n = 200) |
+|---|---|---|
+| ESP32 → broker entrega | 1,6 ms (p95 = 2,3 ms) | 1,8 ms (p95 = 2,5 ms) |
+| **ESP32 → notificação do Orion** | **28 ms (p95 = 55 ms)** | **31 ms (p95 = 82 ms)** |
+| comando, ida e volta (E2) | 85 ms (p95 = 219 ms; n = 50) | 80 ms (p95 = 132 ms; n = 30) |
+| medidas perdidas no Orion | 0 | 0 |
+
+**Leitura.** A cifra custa uns 0,2 ms no broker. O aperto de mão acontece uma vez por conexão, que fica aberta, e não a cada medida. A notificação subiu 3 ms na mediana. O p95 subiu de 55 para 82 ms, mas o broker respondeu só por 0,2 ms disso: o resto está no IoT Agent e no Orion, que não mudaram, e a amostra é menor e de outro horário. Mesmo assim, o p95 usa 8 % do limite de 1 s (RNF1), e o comando continua dentro de 2 s (RNF2). Arquivos: `resultados/*-tls.*`.
 
 ## E2 · Latência do comando (RNF2)
 
@@ -100,16 +113,18 @@ py estufa/experimentos/persistencia.py
 
 ## E4 · Segurança do broker (RNF4)
 
-`bash estufa/seguranca/testar.sh` faz o papel do atacante, em 13 casos (9 na primeira rodada; A7 a A9 e C4 entraram em 9/12/2026). O detalhe de cada caso está em [`modelo-ameacas.md`](modelo-ameacas.md#resultado-do-teste).
+`bash estufa/seguranca/testar.sh` faz o papel do atacante, em 17 casos (9 na primeira rodada; A7 a A9 e C4 entraram em 9/12/2026, e A10 a A13, os do TLS, no mesmo dia). O detalhe de cada caso está em [`modelo-ameacas.md`](modelo-ameacas.md#resultado-do-teste).
 
-| | Broker anônimo da Base | Senha + ACL |
+| | Broker anônimo da Base | TLS + senha + ACL |
 |---|---|---|
 | medida falsa de 99,9 °C | aceita, e **o Orion mostrou** | recusada (0x87) |
 | comando `pumpOn` falso | aceito | recusado |
 | escuta das medidas | permitida | 0 mensagens em 12 s |
 | salto de +8 °C com a senha certa | o gêmeo assimilava | o gêmeo rejeita; estimativa 22,47 → 22,47 °C |
 | Orion, IoT Agent e bancos pela rede | abertos (`0.0.0.0`) | só `127.0.0.1` |
-| total | 2 de 8 | **13 de 13** |
+| espião no caminho (repasse TCP) | a senha aparece em claro | TLS 1.3: a senha não aparece |
+| broker falso (certificado fora da CA) | o cliente entregava a senha | recusado no aperto de mão; 0 bytes ao impostor |
+| total | 2 de 8 | **17 de 17** |
 
 ## E5 · Falha forçada nos acionadores (RF5)
 

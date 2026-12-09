@@ -54,7 +54,7 @@ As cargas AC (ventilador, bomba e lâmpadas) passam por um contator. O relé da 
 
 - `z` (`publishedAt`, ms desde 1970, C26) é a hora em que a placa publicou. Ele serve para medir a latência (E1) e exige o relógio da placa sincronizado por NTP.
 - O mapeamento das chaves curtas está em `modelo-dados/provisionamento/dispositivo.json`; a tabela completa está em [`modelo-dados/README.md`](../modelo-dados/README.md).
-- A conexão usa o usuário `estufa001`, com a senha em `MQTT_SENHA` ([ADR 004](decisoes/004-broker-com-senha-e-acl.md)).
+- A conexão é **MQTT sobre TLS, na porta 8883**: a placa confere o certificado do broker com o `ca.crt` da CA do laboratório (`MQTT_CA`) e entra como `estufa001`, com a senha em `MQTT_SENHA` ([ADR 004](decisoes/004-broker-com-senha-e-acl.md)). Na placa real, o mesmo `ca.crt` vai gravado no firmware (`WiFiClientSecure::setCACert` no Arduino).
 - A cadência é uma medida a cada 5 s, que equivale a 6 min simulados (RNF5).
 
 ## Real × simulado
@@ -65,5 +65,5 @@ As cargas AC (ventilador, bomba e lâmpadas) passam por um contator. O relé da 
 | Clima de fora | **real** (Open-Meteo, São Bernardo do Campo) | o ambiente |
 | Leitura dos sensores | modelo + ruído | drivers DHT, I2C, ADC, interrupções |
 | Regras de histerese, proteção da bomba, conferência | **o mesmo algoritmo** que iria no firmware | firmware |
-| MQTT, tópicos, ACL e senha | **real** | real |
+| MQTT com TLS, tópicos, ACL e senha | **real** | real (mbedTLS na ESP32) |
 | Falha de acionador | forçada por `POST /falha` ou pelos botões "Forçar falha" | acontece |

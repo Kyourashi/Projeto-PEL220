@@ -1,11 +1,7 @@
-# ACL do broker (Mosquitto 2.x). Tudo o que não está aqui é negado.
-# As linhas antes do primeiro "user" valem para o cliente ANÔNIMO.
-
-# --- anônimo: só o tenant da Base do professor (Aulas 6 e 7: esp32-simulada, MQTTX) ---
-topic readwrite /json/ccm130/#
-topic readwrite /ccm130/#
-# as subscrições MQTT da Aula 7: o Orion publica sem senha e o MQTTX assina pel220/#
-topic readwrite pel220/#
+# ACL da porta 8883 (TLS, só com usuário e senha). Mosquitto 2.x: tudo o que não está aqui é negado.
+# O anônimo não entra nesta porta; o da Base do professor fica na 1883 (estufa/mosquitto/acl-anonimo).
+# As mensagens das duas portas se cruzam no mesmo broker: o IoT Agent, aqui, também recebe o
+# tenant ccm130 que a esp32-simulada publica sem senha na 1883.
 
 # --- o IoT Agent: lê as medidas e respostas de todos os nós, publica os comandos ---
 user iotagent

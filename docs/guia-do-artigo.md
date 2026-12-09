@@ -43,7 +43,7 @@ Também falta:
   - os limites eram 1 s e 2 s.
 - **Gêmeo:** prevê a temperatura de 1 h à frente com **0,22 °C** de erro médio (n = 987), contra 1,02 °C da persistência.
 - **Acionadores:** os sensores colaterais acusaram **100 %** das medidas com a carga travada (1.523 de 1.523), sem nenhum alarme falso.
-- **Segurança:** com senha e ACL no broker, a medida falsa que o broker anônimo aceitava foi recusada (**13 de 13** testes, contra 2 de 8). Mesmo com a senha certa, o gêmeo rejeita o salto falso de +8 °C.
+- **Segurança:** com TLS, senha e ACL no broker, a medida falsa que o broker anônimo aceitava foi recusada e a senha deixou de aparecer para quem escuta a rede (**17 de 17** testes, contra 2 de 8). Mesmo com a senha certa, o gêmeo rejeita o salto falso de +8 °C.
 - **Autonomia:** sem a rede por 60 s (24 h simuladas), a regra local agiu 16 vezes nos limites, e a placa reconectou em 1,6 s.
 - **TRL 4:** sistema integrado em laboratório, com o nó simulado.
 
@@ -110,7 +110,7 @@ Fonte: [`arquitetura.md`](arquitetura.md) e [`decisoes/`](decisoes/).
 - **Tabela de decisões** com 3 ou 4 linhas (Decisão | Escolha | Alternativa | Por que esta | Custo), a partir dos ADRs:
   - 001: MQTT × HTTP;
   - 002: regra na borda × tudo no gêmeo;
-  - 004: senha + ACL × TLS;
+  - 004: TLS + senha + ACL × certificado por nó (mTLS);
   - 005: colateral × confiar no relé.
   - A 003 (Cygnus + MySQL) e a 006 (subscrição × polling) podem entrar no texto.
 - Onde roda cada função: a tabela "Onde roda cada função" do [`arquitetura.md`](arquitetura.md).
@@ -150,17 +150,17 @@ Fonte: [`modelo-ameacas.md`](modelo-ameacas.md).
 - As ameaças mais graves (STRIDE):
   - medida falsa (*spoofing*);
   - comando falso (*tampering*);
-  - escuta (*information disclosure*).
+  - escuta e captura da senha na rede (*information disclosure*).
 - Defesa em camadas:
-  - **broker:** senha + ACL por usuário;
+  - **broker:** TLS na 8883 (a CA do laboratório) + senha + ACL por usuário;
   - **plataforma:** portas sem login só no `127.0.0.1`;
   - **gêmeo:** rejeita a medida que o modelo não explica;
   - **segredos:** as senhas ficam fora do git, no `fiware/.env`.
-- Teste: 2 de 8 → 13 de 13. A medida falsa de 99,9 °C chegava ao Orion antes e foi recusada depois. Com a senha certa, o salto de +8 °C chega ao Orion, mas o gêmeo a rejeita.
+- Teste: 2 de 8 → 17 de 17. A medida falsa de 99,9 °C chegava ao Orion antes e foi recusada depois. Um espião no caminho via a senha em claro pela 1883; pela 8883, com TLS 1.3, ela não aparece, e um broker falso é recusado antes de receber qualquer byte. Com a senha certa, o salto de +8 °C chega ao Orion, mas o gêmeo a rejeita.
 - Pontos únicos de falha e o processo sem rede: o broker; o E6 mostra a borda funcionando sem ele.
 - Riscos que ficam:
   - Orion e IoT Agent sem login, embora só neste computador;
-  - MQTT sem TLS;
+  - a CA é autoassinada e fica no host; ainda não há certificado por placa (mTLS);
   - a medida falsa com a senha certa ainda vai para o histórico;
   - o Grafana com `admin`/`admin`.
 
@@ -174,7 +174,7 @@ Fonte: [`modelo-ameacas.md`](modelo-ameacas.md).
   - histórico perdido durante a queda da rede.
 - **Trabalhos futuros concretos:**
   - a placa real (TRL 5);
-  - TLS no broker e PEP proxy no Orion;
+  - certificado por placa (mTLS) e PEP proxy no Orion;
   - controle preditivo (MPC);
   - fila local na ESP32;
   - sensor de energia.
@@ -259,7 +259,7 @@ Na apresentação, só títulos ≥ 28 pt e corpo ≥ 18 pt, slides numerados, s
 - "É gêmeo ou sombra?"
 - "E se o broker cair?" — o E6.
 - "Por que MQTT e não HTTP?" — o ADR 001 e a latência por trecho.
-- "Por que não TLS?" — o ADR 004, risco R2.
+- "E o TLS?" — está na 8883 (ADR 004, risco R2, testes A10 a A13). "E por que não mTLS?" — pede um certificado por placa para emitir e revogar; é o próximo passo e fecha o R7.
 - "O erro de 0,22 °C vale para a estufa real?" — não; a validação é favorável (limitação).
 
 ## 7. Roteiro do vídeo (60 a 90 s, `.mp4`)

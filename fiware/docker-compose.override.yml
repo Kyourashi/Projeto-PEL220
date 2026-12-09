@@ -42,14 +42,30 @@ services:
       - "127.0.0.1:5050:5050"
       - "127.0.0.1:5080:5080"
 
-  # --- Segurança: o broker com senha e ACL (docs/modelo-ameacas.md) -----------------
+  # --- Segurança: o broker com TLS, senha e ACL (docs/modelo-ameacas.md) ------------
+  certificados:
+    # Roda e sai: cria a CA do laboratório e o certificado do broker no volume mqtt-tls, uma vez
+    # (depois só confere a validade). A chave privada não passa pela pasta do repositório (risco R3).
+    # Para gerar de novo: docker volume rm fiware_mqtt-tls (com a pilha parada).
+    build: ../estufa/certificados
+    image: pel220/certificados:1.0
+    container_name: certificados
+    restart: "no"
+    volumes:
+      - mqtt-tls:/tls
+
   mosquitto:
     # Troca só o arquivo de configuração (mesmo caminho no contêiner): o da Base fica intacto.
-    # O anônimo continua no tenant ccm130 da Base; o tenant estufa exige usuário e senha.
-    # Teste: bash estufa/seguranca/testar.sh
+    # 1883: só o anônimo, no tenant ccm130 da Base (Aulas 6 e 7), sem TLS.
+    # 8883: o tenant estufa, com TLS (risco R2), usuário e senha. Teste: bash estufa/seguranca/testar.sh
     # As senhas vêm do fiware/.env (fora do git; crie com python3 ../estufa/seguranca/criar_env.py, ou
     # rode o subir.sh/subir.ps1, que o criam). O iniciar.sh gera o arquivo de senhas (hash) a cada partida.
     entrypoint: ["/bin/sh", "/estufa/iniciar.sh"]
+    depends_on:
+      certificados:
+        condition: service_completed_successfully
+    ports:
+      - "8883:8883"   # MQTT com TLS (a 1883 da Base continua, só para o anônimo)
     environment:
       - MQTT_SENHA_IOTA=${MQTT_SENHA_IOTA:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}
       - MQTT_SENHA_ESP32=${MQTT_SENHA_ESP32:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}
@@ -58,14 +74,22 @@ services:
     volumes:
       - ../estufa/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - ../estufa/mosquitto/acl:/mosquitto/config/acl:ro
+      - ../estufa/mosquitto/acl-anonimo:/mosquitto/config/acl-anonimo:ro
       - ../estufa/mosquitto/iniciar.sh:/estufa/iniciar.sh:ro
+      - mqtt-tls:/tls:ro
 
   iot-agent:
     ports: !override                               # risco R1: a API de provisionamento só neste computador
       - "127.0.0.1:4041:4041"
     environment:
+      - IOTA_MQTT_PROTOCOL=mqtts                   # TLS (risco R2): a senha do iotagent não passa em claro
+      - IOTA_MQTT_PORT=8883
+      - IOTA_MQTT_CA=/tls/ca.crt                   # só aceita o broker assinado pela CA do laboratório
+      - IOTA_MQTT_REJECT_UNAUTHORIZED=true
       - IOTA_MQTT_USERNAME=iotagent                # usuário do broker (estufa/mosquitto/acl)
       - IOTA_MQTT_PASSWORD=${MQTT_SENHA_IOTA:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}
+    volumes:
+      - mqtt-tls:/tls:ro
 
   # --- O nó da estufa (tenant estufa) ---------------------------------------------
   esp32-estufa:
@@ -80,7 +104,8 @@ services:
       - DEVICE_ID=estufa001
       - APIKEY=estufa
       - MQTT_HOST=mosquitto
-      - MQTT_PORT=1883
+      - MQTT_PORT=8883                             # TLS (risco R2); a placa real usa o mesmo certificado da CA
+      - MQTT_CA=/tls/ca.crt
       - MQTT_USUARIO=estufa001                     # o broker exige senha no tenant estufa (estufa/mosquitto/acl)
       - MQTT_SENHA=${MQTT_SENHA_ESP32:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}
       - INTERVALO=5
@@ -109,6 +134,8 @@ services:
       - SOLO_INICIAL=${SOLO_INICIAL:-} # % no começo; vazio = sorteado (36 a 42 %). O demo.sh começa em 31 %: a aspersão liga logo
       - HORA_INICIAL=${HORA_INICIAL:-} # hora simulada da partida; vazio = 6 h (nascer do sol)
       - CONTROLE_PORTA=8081 # troca de modo sem recriar o contêiner (seletor das páginas, demo.sh); só na rede interna
+    volumes:
+      - mqtt-tls:/tls:ro    # só o ca.crt é usado: a placa confere o certificado do broker
 
   # --- O clima externo no histórico (tenant estufa) ---------------------------------
   gravador-clima:
@@ -197,3 +224,6 @@ services:
     volumes:
       - ../estufa/grafana/provisioning:/etc/grafana/provisioning:ro
       - ../estufa/grafana/paineis:/etc/grafana/paineis:ro
+
+volumes:
+  mqtt-tls:   # a CA e o certificado do broker (estufa/certificados/gerar.sh): fora do repositório

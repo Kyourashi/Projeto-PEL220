@@ -65,7 +65,9 @@ def _senha_teste():
     sys.exit("Falta a senha do broker: crie o fiware/.env com python3 estufa/seguranca/criar_env.py")
 
 
-MQTT_LOGIN = ["-u", os.getenv("MQTT_USUARIO_TESTE", "teste"), "-P", _senha_teste()]
+# Com TLS, na porta da estufa (8883): o "localhost" de dentro do contêiner do Mosquitto está no certificado.
+MQTT_LOGIN = ["-h", "localhost", "-p", "8883", "--cafile", "/mosquitto/config/tls/ca.crt",
+              "-u", os.getenv("MQTT_USUARIO_TESTE", "teste"), "-P", _senha_teste()]
 DEVICE = "urn:ngsi-ld:Device:ESP32-001"
 ESTUFA = "urn:ngsi-ld:AgriGreenhouse:001"
 CLIMA = "urn:ngsi-ld:WeatherObserved:FEI"

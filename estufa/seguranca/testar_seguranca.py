@@ -13,6 +13,14 @@
    A6  a ESP32 mandando comando para si mesma    → PUBACK 0x87
    A7  medida falsa COM a senha da ESP32 (nó comprometido): o broker aceita, mas o
        gêmeo a rejeita e a estimativa dele não se mexe (defesa em profundidade)
+   A10 a senha CERTA na porta sem TLS (1883)       → CONNACK recusado: ninguém da estufa
+       funciona em texto claro, nem por engano de configuração
+   A11 cliente sem TLS na porta TLS (8883)          → nenhum CONNACK
+   A12 espião no caminho (risco R2): um repasse TCP grava tudo o que o cliente manda.
+       Pela 8883, a senha não aparece nos bytes; pela 1883, uma senha de teste aparece
+       (o controle que prova que a captura funciona)
+   A13 broker falso: certificado que não é da CA do laboratório → o cliente recusa no
+       aperto de mão TLS, antes de mandar a senha
    C1  controle: o fluxo legítimo continua (o monitor recebe a medida da ESP32)
    C2  controle: a Base do professor (tenant ccm130) segue anônima
    C3  controle: as subscrições MQTT da Aula 7 (pel220/#) seguem anônimas
@@ -20,13 +28,16 @@
  Roda dentro da rede do Docker, com a imagem da ESP32 (que já tem o paho-mqtt):
      bash estufa/seguranca/testar.sh
  Saída: uma linha por teste, e o código de saída 0 só se TODOS passarem.
- As senhas vêm do fiware/.env (o testar.sh o passa com --env-file). Os testes das
- portas (A8, C4) rodam no próprio testar.sh, fora da rede do Docker.
+ As senhas vêm do fiware/.env (o testar.sh o passa com --env-file); o certificado da CA,
+ do volume fiware_mqtt-tls (/tls); o do broker falso, de um volume temporário (/falso).
+ Os testes das portas (A8, A9, C4) rodam no próprio testar.sh, fora da rede do Docker.
 ============================================================================
 """
 
 import json
 import os
+import socket
+import ssl
 import sys
 import threading
 import time
@@ -35,6 +46,8 @@ import urllib.request
 import paho.mqtt.client as mqtt
 
 BROKER = os.getenv("MQTT_HOST", "mosquitto")
+CA = os.getenv("MQTT_CA", "/tls/ca.crt")               # a CA do laboratório (estufa/certificados/gerar.sh)
+FALSO = os.getenv("CERT_FALSO", "/falso")              # falso.crt e falso.key: o broker impostor do A13
 ORION = os.getenv("ORION", "http://orion:1026")
 GEMEO = os.getenv("GEMEO", "http://gemeo:3004")
 TENANT = {"fiware-service": "estufa", "fiware-servicepath": "/"}
@@ -47,18 +60,58 @@ FALSA = 99.9                                           # °C: a medida que o ata
 resultados = []
 
 
-def cliente(usuario=None, senha=None):
-    """Conecta em MQTT 5 e devolve (cliente, código do CONNACK)."""
+def cliente(usuario=None, senha=None, porta=None, tls=None, host=None):
+    """Conecta em MQTT 5 e devolve (cliente, código do CONNACK ou None).
+
+    Padrão: com usuário, a porta da estufa (8883, TLS com a CA do laboratório); anônimo, a da Base (1883)."""
+    porta = porta or (8883 if usuario else 1883)
+    tls = (porta == 8883) if tls is None else tls
     c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"teste-{usuario or 'anonimo'}-{time.time_ns()}",
                     protocol=mqtt.MQTTv5)
     if usuario:
         c.username_pw_set(usuario, senha)
+    if tls:
+        c.tls_set(ca_certs=CA)
     pronto, codigo = threading.Event(), {}
     c.on_connect = lambda cl, ud, fl, rc, pr: (codigo.setdefault("rc", rc), pronto.set())
-    c.connect(BROKER, 1883, keepalive=30)
+    c.connect(host or BROKER, porta, keepalive=30)
     c.loop_start()
     pronto.wait(5)
     return c, codigo.get("rc")
+
+
+def fechar(c):
+    c.loop_stop()
+    try:
+        c.disconnect()
+    except Exception:
+        pass
+
+
+class Repasse:
+    """O espião no meio do caminho: escuta em localhost:porta, repassa para o broker e grava tudo o
+    que o cliente manda (é o que um tcpdump na rede veria)."""
+
+    def __init__(self, destino):
+        self.destino, self.capturado = destino, bytearray()
+        self.escuta = socket.create_server(("127.0.0.1", 0))
+        self.porta = self.escuta.getsockname()[1]
+        threading.Thread(target=self._aceitar, daemon=True).start()
+
+    def _aceitar(self):
+        cli, _ = self.escuta.accept()
+        srv = socket.create_connection(self.destino, timeout=5)
+        threading.Thread(target=self._copiar, args=(cli, srv, True), daemon=True).start()
+        threading.Thread(target=self._copiar, args=(srv, cli, False), daemon=True).start()
+
+    def _copiar(self, de, para, gravar):
+        try:
+            while dados := de.recv(4096):
+                if gravar:
+                    self.capturado += dados
+                para.sendall(dados)
+        except OSError:
+            pass
 
 
 def publicar(c, topico, corpo):
@@ -141,7 +194,73 @@ anon.loop_stop(); anon.disconnect()
 c, rc = cliente("estufa001", "senha-errada")
 registrar("A4", "conectar como estufa001 com senha errada", "CONNACK recusado (0x86 ou 0x87)", f"CONNACK {nome(rc)}",
           rc is not None and rc.value in (SENHA_ERRADA, NEGADO))   # o Mosquitto 2.0 responde 0x87
-c.loop_stop()
+fechar(c)
+
+# A10: a senha certa na porta sem TLS. A 1883 não tem usuário nenhum: quem se identifica é recusado,
+# então um cliente da estufa mal configurado falha na hora, em vez de funcionar mandando a senha em claro.
+# (A senha do monitor, só leitura, viaja aqui na rede interna do Docker, só neste teste.)
+c, rc = cliente("monitor", SENHA_MONITOR, porta=1883)
+registrar("A10", "monitor com a senha CERTA na 1883, sem TLS", "CONNACK recusado (0x86 ou 0x87)", f"CONNACK {nome(rc)}",
+          rc is not None and rc.value in (SENHA_ERRADA, NEGADO))
+fechar(c)
+
+# A11: MQTT em texto claro na porta TLS: o broker espera um aperto de mão TLS e fecha a conexão
+try:
+    c, rc = cliente("monitor", "nao-importa", porta=8883, tls=False)
+    fechar(c)
+    obtido = f"CONNACK {nome(rc)}"
+except OSError as erro:
+    rc, obtido = None, f"conexão fechada ({type(erro).__name__})"
+registrar("A11", "cliente sem TLS na 8883", "nenhum CONNACK", obtido, rc is None)
+
+# A12: o espião no caminho (risco R2). Pela 8883, o repasse grava o CONNECT cifrado: a senha não aparece.
+# Controle: pela 1883 (sem TLS), a mesma captura mostra uma senha de teste em claro.
+espiao = Repasse((BROKER, 8883))
+c, rc12 = cliente("monitor", SENHA_MONITOR, porta=espiao.porta, tls=True, host="localhost")
+versao = c.socket().version() if rc12 is not None and c.socket() else "?"
+fechar(c)
+time.sleep(0.3)
+viu_tls = SENHA_MONITOR.encode() in espiao.capturado
+controle = Repasse((BROKER, 1883))
+c, _ = cliente("monitor", "senha-de-teste-em-claro", porta=controle.porta, tls=False, host="localhost")
+fechar(c)
+time.sleep(0.3)
+viu_claro = b"senha-de-teste-em-claro" in controle.capturado
+registrar("A12", "capturar a senha na rede (repasse TCP gravando o que o cliente manda)",
+          "8883: conecta e a senha NÃO aparece; 1883 (controle): a senha de teste aparece",
+          f"8883: CONNACK {nome(rc12)}, {versao}, {len(espiao.capturado)} bytes, senha "
+          f"{'VISÍVEL' if viu_tls else 'não aparece'}; 1883: senha de teste {'visível' if viu_claro else 'NÃO VISTA'}",
+          rc12 is not None and rc12.value == 0 and not viu_tls and viu_claro)
+
+# A13: o broker falso. Um impostor na rede (DNS ou ARP falsos) responde no lugar do Mosquitto com um
+# certificado que não foi assinado pela CA do laboratório. O cliente recusa no aperto de mão, antes do CONNECT.
+impostor = {"bytes": 0, "erro": None}
+ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+ctx.load_cert_chain(f"{FALSO}/falso.crt", f"{FALSO}/falso.key")
+escuta = socket.create_server(("127.0.0.1", 0))
+
+
+def broker_falso():
+    cli, _ = escuta.accept()
+    try:
+        with ctx.wrap_socket(cli, server_side=True) as s:
+            s.settimeout(3)
+            impostor["bytes"] = len(s.recv(4096))       # o CONNECT, com a senha, se o cliente aceitasse
+    except (ssl.SSLError, OSError) as erro:
+        impostor["erro"] = type(erro).__name__
+
+
+threading.Thread(target=broker_falso, daemon=True).start()
+try:
+    c, rc = cliente("estufa001", SENHA_ESP32, porta=escuta.getsockname()[1], tls=True, host="localhost")
+    fechar(c)
+    obtido = f"conectou (CONNACK {nome(rc)})"
+    recusou = False
+except ssl.SSLCertVerificationError as erro:
+    obtido, recusou = f"recusado: {erro.verify_message}", True
+time.sleep(0.5)
+registrar("A13", "broker falso com certificado fora da CA", "o cliente recusa e o impostor não recebe nada",
+          f"{obtido}; o impostor recebeu {impostor['bytes']} bytes", recusou and impostor["bytes"] == 0)
 
 # A5 e A6: a própria ESP32 fora dos seus tópicos (nó comprometido)
 esp, rc = cliente("estufa001", SENHA_ESP32)

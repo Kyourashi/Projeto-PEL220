@@ -1,0 +1,9 @@
+# ACL da porta 1883 (sem TLS). Mosquitto 2.x: tudo o que não está aqui é negado.
+# Só o cliente ANÔNIMO (as linhas antes de qualquer "user"), só o tenant da Base do professor.
+# Nenhum usuário da estufa tem regra aqui: com senha, só pela 8883, com TLS (estufa/mosquitto/acl).
+
+# --- Aulas 6 e 7: esp32-simulada e MQTTX no tenant ccm130 ---
+topic readwrite /json/ccm130/#
+topic readwrite /ccm130/#
+# as subscrições MQTT da Aula 7: o Orion publica sem senha e o MQTTX assina pel220/#
+topic readwrite pel220/#

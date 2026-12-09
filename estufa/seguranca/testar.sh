@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # PEL220 - Estufa: testa as defesas contra as ameaças de docs/modelo-ameacas.md.
 #     bash estufa/seguranca/testar.sh
-# 1. Broker e gêmeo (A1-A7, C1-C3): roda na rede do Docker, com a imagem da ESP32 (que já tem o
-#    paho-mqtt) e as senhas do fiware/.env.
+# 1. Broker e gêmeo (A1-A7, A10-A13, C1-C3): roda na rede do Docker, com a imagem da ESP32 (que já tem o
+#    paho-mqtt), as senhas do fiware/.env e o certificado da CA (volume fiware_mqtt-tls).
 # 2. Portas (A8, A9, C4): roda aqui, no computador que publica as portas.
 set -e -o pipefail
 AQUI="$(cd "$(dirname "$0")" && pwd)"
@@ -12,13 +12,21 @@ export MSYS_NO_PATHCONV=1             # Git Bash no Windows: não converter /seg
 ENVF="$RAIZ/fiware/.env"
 command -v cygpath >/dev/null && ENVF="$(cygpath -w "$ENVF")"   # Git Bash: o docker.exe quer o caminho do Windows
 SAIDA="$(mktemp)"
-trap 'rm -f "$SAIDA"' EXIT
+FALSO=pel220-broker-falso             # volume temporário com o certificado do impostor (A13)
+trap 'rm -f "$SAIDA"; docker volume rm -f $FALSO >/dev/null 2>&1 || true' EXIT
+
+# O certificado do broker falso: autoassinado, com os mesmos nomes do verdadeiro, mas fora da CA do laboratório
+docker run --rm -v $FALSO:/f --entrypoint sh pel220/certificados:1.0 -c \
+  'cd /f && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
+     -subj "/O=Impostor/CN=mosquitto" -addext "subjectAltName=DNS:mosquitto,DNS:localhost,IP:127.0.0.1" \
+     -keyout falso.key -out falso.crt 2>/dev/null && chmod 644 falso.key falso.crt'
 
 docker run --rm --network fiware_default -e PYTHONUNBUFFERED=1 -e RESUMO=0 --env-file "$ENVF" \
-  -v "$AQUI:/seguranca:ro" --entrypoint python pel220/esp32-estufa:1.0 /seguranca/testar_seguranca.py \
+  -v "$AQUI:/seguranca:ro" -v fiware_mqtt-tls:/tls:ro -v $FALSO:/falso:ro \
+  --entrypoint python pel220/esp32-estufa:1.0 /seguranca/testar_seguranca.py \
   | tee "$SAIDA" || true
 n=$(grep -cE '^(PASSOU|FALHOU)' "$SAIDA" || true)
-[ "$n" -ge 10 ] || echo "FALHOU  --  o teste do broker e do gêmeo não rodou até o fim ($n de 10 linhas)" | tee -a "$SAIDA"
+[ "$n" -ge 14 ] || echo "FALHOU  --  o teste do broker e do gêmeo não rodou até o fim ($n de 14 linhas)" | tee -a "$SAIDA"
 
 registrar() {   # código, ameaça, esperado, obtido, ok (0 = passou)
   if [ "$5" = 0 ]; then r=PASSOU; else r=FALHOU; fi

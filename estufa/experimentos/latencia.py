@@ -102,6 +102,7 @@ print(f"subscrição {SUB} → http://{EU}:{PORTA}/notify", flush=True)
 # --- t1: o broker entregando a um assinante -------------------------------------------
 mon = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"latencia-{time.time_ns()}")
 mon.username_pw_set("monitor", os.environ["MQTT_SENHA_MONITOR"])
+mon.tls_set(ca_certs=os.getenv("MQTT_CA", "/tls/ca.crt"))           # a estufa só fala com TLS (8883, risco R2)
 
 
 def ao_receber(cl, ud, msg):
@@ -117,7 +118,7 @@ def ao_receber(cl, ud, msg):
 
 mon.on_message = ao_receber
 mon.on_connect = lambda cl, ud, fl, rc, pr: cl.subscribe("/json/estufa/estufa001/attrs")
-mon.connect("mosquitto", 1883, 30)
+mon.connect("mosquitto", 8883, 30)
 mon.loop_start()
 
 

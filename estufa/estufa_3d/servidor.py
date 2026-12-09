@@ -95,7 +95,7 @@ SONDAS = {
     "orion": ("http", f"{ORION}/version"),
     "mongo": ("tcp", ("mongo-db", 27017)),
     "iota": ("http", os.getenv("IOTA", "http://iot-agent-json:4041") + "/iot/about"),
-    "mqtt": ("tcp", ("mosquitto", 1883)),
+    "mqtt": ("tcp", ("mosquitto", 8883)),          # a porta da estufa (TLS); a 1883 é só da Base
     "cygnus": ("http", os.getenv("CYGNUS", "http://cygnus:5080") + "/v1/version"),
     "mysql": ("tcp", ("mysql-db", 3306)),
     "grafana": ("http", os.getenv("GRAFANA", "http://grafana-estufa:3000") + "/api/health"),

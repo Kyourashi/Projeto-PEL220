@@ -13,7 +13,7 @@ flowchart LR
     ESP --> ATU["Atuadores<br/>2 ventiladores · bomba<br/>lâmpadas · nebulização"]
   end
   subgraph FIWARE["Plataforma FIWARE (Docker)"]
-    MQTT["Mosquitto<br/>MQTT 1883"]
+    MQTT["Mosquitto<br/>MQTT 8883 · TLS"]
     IOTA["IoT Agent JSON<br/>4041"]
     ORION[("Orion Context Broker<br/>1026 · tenant estufa<br/>o agora")]
     GEMEO["Gêmeo digital · 3004<br/>Kalman + modelo da Aula 2<br/>prevê 1 h e decide"]
@@ -23,7 +23,7 @@ flowchart LR
     CYG["Cygnus"] --> MYSQL[("MySQL · banco estufa<br/>o passado")] --> GRAF["Grafana · 3002"]
     WEB["Estufa 3D / SVG /<br/>diagrama ao vivo · 3003"]
   end
-  ESP -->|"medidas (MQTT)"| MQTT
+  ESP -->|"medidas (MQTT + TLS)"| MQTT
   MQTT --> IOTA
   IOTA -->|"NGSI-v2"| ORION
   ORION -.->|"comandos"| IOTA
@@ -98,7 +98,7 @@ O `subir.bat` chama o `estufa/subir.ps1`, que faz o mesmo que o `subir.sh`. Se o
 
 O passo a passo e o que cada etapa faz estão em [`estufa/README.md`](estufa/README.md).
 
-**O broker da estufa pede senha.** A ESP32 entra como `estufa001` e o IoT Agent como `iotagent`; o anônimo só fala no tenant da Base (`ccm130`) e nos tópicos `pel220/#` da Aula 7. Usuários, senhas de laboratório e o teste das defesas (`bash estufa/seguranca/testar.sh`) estão em [`estufa/README.md`](estufa/README.md#segurança-do-broker-e-experimentos-aula-9).
+**O broker da estufa usa TLS e pede senha.** A ESP32 e o IoT Agent falam com o Mosquitto pela porta 8883, com TLS, e conferem o certificado do broker contra a CA do laboratório, que a primeira subida cria (o serviço `certificados`). A ESP32 entra como `estufa001` e o IoT Agent como `iotagent`. A porta 1883 fica só para o anônimo, no tenant da Base (`ccm130`) e nos tópicos `pel220/#` da Aula 7. Usuários, senhas de laboratório e o teste das defesas (`bash estufa/seguranca/testar.sh`) estão em [`estufa/README.md`](estufa/README.md#segurança-do-broker-e-experimentos-aula-9).
 
 ### A documentação do projeto (Aula 9)
 
@@ -167,7 +167,7 @@ A questão de pesquisa da Aula 8 (o custo do esquema do Cygnus) está em [`estuf
 |---|---|
 | Orion (NGSI-v2) | 1026 |
 | IoT Agent (provisionamento) | 4041 |
-| Mosquitto (MQTT) | 1883 |
+| Mosquitto (MQTT) | 8883 com TLS (estufa) · 1883 sem TLS (só o anônimo da Base) |
 | MongoDB | 27017 |
 | Cygnus | 5050 / 5080 |
 | MySQL | 3306 |

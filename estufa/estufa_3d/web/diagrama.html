@@ -253,7 +253,7 @@
     <g id="c-mqtt">
       <rect class="caixa" x="338" y="420" width="180" height="150" rx="10"/>
       <text class="tit" x="354" y="446">Mosquitto</text>
-      <text class="sub" x="354" y="464">broker MQTT · porta 1883</text>
+      <text class="sub" x="354" y="464">broker MQTT · porta 8883 (TLS)</text>
       <text class="val" x="354" y="490">sobe: …/attrs</text>
       <text class="val" x="354" y="510">desce: …/cmd</text>
       <text class="mini" x="354" y="534" id="v-mqtt">—</text>
@@ -724,7 +724,7 @@ function aplicar(e) {
 
   // Mosquitto, IoT Agent, MongoDB, Orion
   const viaSonda = (k, dadosOk) => { const s = sv(k); return !s ? 'espera' : !s.ok ? 'fora' : dadosOk ? 'ok' : 'espera'; };
-  texto('v-mqtt', `TCP 1883 ${resposta('mqtt')}`);
+  texto('v-mqtt', `TLS 8883 ${resposta('mqtt')}`);
   selo('mqtt', viaSonda('mqtt', fresca));
   texto('v-iota', `/iot/about ${resposta('iota')}`);
   selo('iota', viaSonda('iota', fresca));
