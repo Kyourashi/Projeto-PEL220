@@ -17,8 +17,9 @@ import matplotlib.pyplot as plt
 import matplotlib.ticker
 import matplotlib.transforms
 
-PASTA = pathlib.Path(__file__).resolve().parent / "resultados"
 ROTULO = sys.argv[1] if len(sys.argv) > 1 else "normal"
+_RES = pathlib.Path(__file__).resolve().parent / "resultados"     # o rótulo novo (novas/) ou o do artigo
+PASTA = _RES / "novas" if (_RES / "novas" / f"resumo-{ROTULO}.json").exists() else _RES
 TINTA, TINTA_2, GRADE = "#1f1f1f", "#6b6b6b", "#e4e4e4"
 SERIES = [   # (nome, arquivo, coluna, cor, traço) — cores na ordem fixa da paleta categórica
     ("medida → notificação do Orion", "latencia", "notificacao_ms", "#257de0", "-"),

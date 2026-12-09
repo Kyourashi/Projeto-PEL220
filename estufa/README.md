@@ -747,14 +747,16 @@ Além do broker:
 - **Portas sem login só neste computador.** O Orion (1026), o IoT Agent (4041), o MongoDB, o MySQL e o Cygnus são publicados só no `127.0.0.1`. Scripts, Postman e `configurar.py` continuam funcionando aqui, e outra máquina da rede não chega neles. O painel (3002), a estufa 3D (3003) e o gêmeo (3004) seguem abertos, para mostrar em outro aparelho.
 - **O gêmeo rejeita a medida impossível.** É o caso de uma medida fora da física, ou de um salto que o modelo não explica (mais de 6 desvios e mais de 3 °C num passo de 6 min). Ela não entra no filtro nem nas decisões, e aparece em `rejectedMeasurements` e `lastRejectedMeasurement`. Um salto de verdade se repete e se mantém: depois de 3 medidas coerentes, o gêmeo se ressincroniza. Detalhes em [`docs/modelo-ameacas.md`](../docs/modelo-ameacas.md).
 
+**Rodar de novo não apaga os números do artigo.** Os resultados usados no artigo ficam em `estufa/experimentos/resultados/` (e numa cópia em `artigo/dados/experimentos/`). Toda rodada nova grava em `estufa/experimentos/resultados/novas/`, que fica fora do git, e o `latencia.sh` recusa um rótulo que já existe ali.
+
 | Comando | O que faz | Resultado em |
 |---|---|---|
 | `bash estufa/seguranca/testar.sh` | faz o papel do atacante: medida falsa, comando falso, escuta, senha errada, espião na rede, broker falso… | na tela (17 de 17) |
-| `bash estufa/experimentos/latencia.sh 1000 50 normal` | E1 e E2: latência da medida e do comando, contra a consulta periódica de 2 s | `estufa/experimentos/resultados/` |
-| `bash estufa/experimentos/repetir.sh 3 200 30` | repete as defesas e a latência e mede a variação entre as execuções (`variacao.py`) | `resultados/variacao.json` e a tabela na tela |
+| `bash estufa/experimentos/latencia.sh 100 10` | E1 e E2: latência da medida e do comando, contra a consulta periódica de 2 s. Tempo: medidas × 5 s + comandos × 2 s (100 e 10 ≈ 9 min; o artigo usou 1000 e 50, ≈ 85 min) | `resultados/novas/` |
+| `bash estufa/experimentos/repetir.sh 3 200 30` | repete as defesas e a latência e mede a variação entre as execuções (`variacao.py`), ≈ 1 h | `resultados/novas/` e a tabela na tela |
 | `py estufa/experimentos/persistencia.py` | erro da previsão de 1 h do gêmeo contra a persistência, no histórico do MySQL | na tela |
-| `py estufa/experimentos/falhas.py` | E5: trava as quatro cargas e confere o `FALHA` dos colaterais | `resultados/falhas.json` |
-| `bash estufa/experimentos/autonomia.sh` | E6: derruba o broker e conta as ações da regra local sem a rede | `resultados/autonomia.txt` |
+| `py estufa/experimentos/falhas.py` | E5: trava as quatro cargas e confere o `FALHA` dos colaterais, ≈ 10 min | `resultados/novas/falhas.json` |
+| `bash estufa/experimentos/autonomia.sh` | E6: derruba o broker e conta as ações da regra local sem a rede, ≈ 2 min | `resultados/novas/autonomia.txt` |
 
 A arquitetura, as decisões, o gêmeo, os experimentos e o modelo de ameaças estão em [`docs/`](../docs/arquitetura.md).
 

@@ -8,11 +8,12 @@
    py estufa/experimentos/variacao.py exec-1 exec-2 exec-3 [tls ...]
    (o repetir.sh chama sozinho, com os rótulos que acabou de rodar)
 
- Lê resultados/latencia-<rótulo>.csv, comandos-<rótulo>.csv e seguranca-<rótulo>.txt.
+ Lê latencia-<rótulo>.csv, comandos-<rótulo>.csv e seguranca-<rótulo>.txt em resultados/novas/
+ (as rodadas novas) ou, se não estiverem lá, em resultados/ (as do artigo).
  Para cada execução: n, mediana e p95 do trecho ESP32 → broker, ESP32 → notificação do
  Orion e do comando (ida e volta). Entre as execuções: a média das medianas ± o desvio
  (amostral), a faixa (mín.–máx.) e o coeficiente de variação; e as medidas de todas as
- execuções juntas. Grava resultados/variacao.json e imprime as tabelas em Markdown.
+ execuções juntas. Grava variacao.json na pasta da primeira execução e imprime as tabelas em Markdown.
  Só biblioteca padrão.
 ============================================================================
 """
@@ -25,7 +26,11 @@ import re
 import statistics
 import sys
 
-RES = pathlib.Path(__file__).resolve().parent / "resultados"
+BASE = pathlib.Path(__file__).resolve().parent / "resultados"
+
+
+def pasta(rotulo):
+    return BASE / "novas" if (BASE / "novas" / f"latencia-{rotulo}.csv").exists() else BASE
 
 
 def pct(valores, q):
@@ -60,6 +65,7 @@ TRECHOS = [("broker_ms", "ESP32 → broker entrega", "latencia"),
 por_execucao, juntos = [], {t[0]: [] for t in TRECHOS}
 for r in rotulos:
     linha = {"rotulo": r}
+    RES = pasta(r)
     for campo, _, arq in TRECHOS:
         v = coluna(RES / f"{arq}-{r}.csv", campo)
         juntos[campo] += v
@@ -77,7 +83,7 @@ for campo, _, _ in TRECHOS:
         "p95": entre([e[campo]["p95"] for e in por_execucao])}
     v = juntos[campo]
     saida["todas_juntas"][campo] = {"n": len(v), "mediana": round(statistics.median(v), 1), "p95": round(pct(v, 0.95), 1)}
-(RES / "variacao.json").write_text(json.dumps(saida, indent=2, ensure_ascii=False), encoding="utf-8")
+(pasta(rotulos[0]) / "variacao.json").write_text(json.dumps(saida, indent=2, ensure_ascii=False), encoding="utf-8")
 
 # --- as tabelas, prontas para o docs/experimentos.md -------------------------------
 print(f"### {len(rotulos)} execuções: {', '.join(rotulos)}\n")
@@ -96,4 +102,4 @@ for campo, nome, _ in TRECHOS:
     print(f"| {nome} | {br(md['media'])} ± {br(md['desvio'])} ms; {br(md['min'])}–{br(md['max'])}; {br(md['cv_pct'])} %"
           f" | {br(p9['media'])} ± {br(p9['desvio'])} ms; {br(p9['min'])}–{br(p9['max'])}; {br(p9['cv_pct'])} %"
           f" | n = {tj['n']}; {br(tj['mediana'])} ms; {br(tj['p95'])} ms |")
-print("\ngravado: estufa/experimentos/resultados/variacao.json")
+print(f"\ngravado: {(pasta(rotulos[0]) / 'variacao.json').relative_to(BASE.parents[2]).as_posix()}")

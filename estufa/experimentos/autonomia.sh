@@ -6,12 +6,13 @@
 # Acelera a simulação (padrão 20x: um dia simulado em 60 s), derruba o Mosquitto
 # (a ESP32 perde o caminho até a plataforma) e conta, no log da ESP32, quantas vezes
 # a regra local mexeu nos relés durante a queda. Depois religa o broker e confere que a
-# ESP32 reconectou e que o Orion voltou a receber medidas. Grava resultados/autonomia.txt.
+# ESP32 reconectou e que o Orion voltou a receber medidas. Grava resultados/novas/autonomia.txt
+# (fora do git): o resultado do artigo, em resultados/autonomia.txt, nunca é regravado.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 QUEDA="${1:-60}"
 FATOR="${2:-20}"
-SAIDA="estufa/experimentos/resultados/autonomia.txt"
+SAIDA="estufa/experimentos/resultados/novas/autonomia.txt"
 mkdir -p "$(dirname "$SAIDA")"
 ORION="http://localhost:1026/v2/entities/urn:ngsi-ld:Device:ESP32-001/attrs/TimeInstant/value"
 TENANT=(-H "fiware-service: estufa" -H "fiware-servicepath: /")

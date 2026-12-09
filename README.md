@@ -6,6 +6,8 @@ Plataforma FIWARE da disciplina (Orion, IoT Agent JSON, Mosquitto, Cygnus, MySQL
 
 ## Subir tudo: um comando
 
+**Precisa de:** Docker com o **Compose v2, versão 2.24 ou mais nova** (o `docker compose`, com espaço; o `docker-compose` antigo não serve, e o `!override` do `fiware/docker-compose.override.yml` pede a 2.24). No Windows e no Mac, o Docker Desktop já traz os dois. Confira com `docker compose version`. Deixe uns **8 GB livres**: as imagens somam cerca de 6 GB.
+
 Com o Docker aberto, da raiz do repositório:
 
 ```bash
@@ -14,7 +16,7 @@ bash estufa/subir.sh          # Linux, macOS, Codespace ou Git Bash no Windows
 
 No Windows só com o Docker Desktop, sem Git nem Python: dois cliques em `estufa\subir.bat`.
 
-Na primeira vez leva uns 3 minutos, mais o download das imagens. Depois, abra o painel em http://localhost:3002, a estufa em 3D em http://localhost:3003 e o gêmeo em http://localhost:3004/estado. Para conferir as defesas: `bash estufa/seguranca/testar.sh` (17 de 17). Para parar sem perder o histórico: `cd fiware && docker compose stop`.
+**A primeira subida demora:** o Docker baixa cerca de 6 GB de imagens (Cygnus, MySQL, MongoDB, Grafana, Orion…), o que leva de 10 a 30 minutos, conforme a internet. Nas próximas, com as imagens no disco, leva uns 3 minutos. Depois, abra o painel em http://localhost:3002, a estufa em 3D em http://localhost:3003 e o gêmeo em http://localhost:3004/estado. Para conferir as defesas: `bash estufa/seguranca/testar.sh` (17 de 17). Para parar sem perder o histórico: `cd fiware && docker compose stop`.
 
 **Por que não só `docker compose up`.** O `subir.sh` é o `docker compose up` de cada serviço, na ordem certa, com três passos que um `up` sozinho não faz:
 1. cria o `fiware/.env` com senhas aleatórias para o broker. Elas ficam fora do git ([risco R3](docs/modelo-ameacas.md)), e sem elas o Compose se recusa a subir;
@@ -100,7 +102,7 @@ ferramentas/     scripts auxiliares (refazer_aula7.py, custo_cygnus.sql, latenci
 
 ## O projeto: a estufa no ar, com painel
 
-**Pré-requisitos:** Docker (no Windows, o Docker Desktop com WSL 2), Git e Python 3 (só a biblioteca padrão, para o `configurar.py`). No Windows, rode no **Git Bash** (vem com o Git) com o Docker Desktop aberto; o script acha o Python sozinho (`python3`, `python` ou `py`).
+**Pré-requisitos:** Docker com o Compose v2.24 ou mais novo (no Windows, o Docker Desktop com WSL 2), Git e Python 3 (só a biblioteca padrão, para o `configurar.py`). No Windows, rode no **Git Bash** (vem com o Git) com o Docker Desktop aberto; o script acha o Python sozinho (`python3`, `python` ou `py`).
 
 Da raiz do repositório, um comando sobe (ou atualiza) tudo na ordem certa (veja [Subir tudo: um comando](#subir-tudo-um-comando)):
 

@@ -38,7 +38,7 @@ Este documento corresponde à Seção VI do artigo e ao critério 6 da rubrica. 
 **Linha de base.** Um consumidor que consulta o Orion por HTTP a cada 2 s, como fazem as telas 3D e SVG. A métrica é o tempo até a primeira consulta que vê cada medida.
 
 ```bash
-bash estufa/experimentos/latencia.sh 1000 50 normal      # ~85 min
+bash estufa/experimentos/latencia.sh 1000 50 normal      # ~85 min; grava em resultados/novas/, sem apagar o do artigo
 py estufa/experimentos/figuras.py normal                 # a figura
 ```
 

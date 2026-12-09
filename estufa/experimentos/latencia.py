@@ -15,8 +15,9 @@
       PATCH mistOff → IoT Agent → MQTT → ESP32 → cmdexe → IoT Agent → Orion → notificação.
 
  Uso (de dentro da rede do Docker): bash estufa/experimentos/latencia.sh [n_medidas] [n_comandos] [rotulo]
- Grava estufa/experimentos/resultados/latencia-<rotulo>.csv (uma linha por medida),
- comandos-<rotulo>.csv e resumo-<rotulo>.json.
+ Grava latencia-<rotulo>.csv (uma linha por medida), consulta-<rotulo>.csv, comandos-<rotulo>.csv e
+ resumo-<rotulo>.json em /resultados, que o latencia.sh liga a estufa/experimentos/resultados/novas/.
+ Se já existir um resumo com o mesmo rótulo, para antes de começar: nada é regravado.
 ============================================================================
 """
 
@@ -43,6 +44,8 @@ ORION = "http://orion:1026"
 TENANT = {"fiware-service": "estufa", "fiware-servicepath": "/"}
 DEVICE = "urn:ngsi-ld:Device:ESP32-001"
 SAIDA = "/resultados"
+if os.path.exists(f"{SAIDA}/resumo-{ROTULO}.json"):
+    sys.exit(f"O rótulo {ROTULO!r} já tem resultados em resultados/novas/: use outro rótulo (o 3º argumento).")
 EU = socket.gethostname()                              # o Orion notifica este contêiner pelo nome
 PORTA = 3999
 agora_ms = lambda: time.time() * 1000

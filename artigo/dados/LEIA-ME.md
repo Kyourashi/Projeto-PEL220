@@ -58,4 +58,4 @@ As Figuras 1 a 3 (a arquitetura, o painel e a estufa 3D) são diagramas e captur
 Da raiz do repositório, com a pilha no ar (`bash estufa/subir.sh`):
 
 - **As Figuras 4 a 6 e os dois CSV desta pasta:** `py artigo/figuras/gerar_figuras.py`. O trecho da Figura 4 é fixo (`GEMEO_ATE` no script), para que a figura não mude a cada execução.
-- **Os experimentos:** os comandos estão no apêndice do artigo e em `docs/experimentos.md`.
+- **Os experimentos:** os comandos estão no apêndice do artigo e em `docs/experimentos.md`. Uma rodada nova grava em `estufa/experimentos/resultados/novas/` (fora do git) e não mexe nos arquivos desta pasta nem em `estufa/experimentos/resultados/`.

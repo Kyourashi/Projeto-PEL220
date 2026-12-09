@@ -2,7 +2,7 @@
 E5 · Os sensores colaterais percebem um acionador que não obedece?
 
   py estufa/experimentos/falhas.py [segundos_por_fase] [fator]
-  py estufa/experimentos/falhas.py --recontar      (refaz a conta sobre as janelas de resultados/falhas.json)
+  py estufa/experimentos/falhas.py --recontar      (refaz a conta sobre as janelas da última rodada, ou do artigo)
 
 Com o tempo acelerado (padrão 20x: um dia simulado em 60 s), roda três fases:
   A  sem falha               (deve dar 0 FALHA: nenhum alarme falso)
@@ -10,7 +10,8 @@ Com o tempo acelerado (padrão 20x: um dia simulado em 60 s), roda três fases:
                               em toda medida com o relé ligado, já na primeira)
   C  consertadas de novo     (deve voltar a OK)
 Depois lê o histórico do Cygnus (MySQL) e conta, por acionador e fase, as medidas com o
-relé ligado e quantas delas vieram com FALHA. Grava resultados/falhas.json.
+relé ligado e quantas delas vieram com FALHA. Grava resultados/novas/falhas.json (fora do git): o
+resultado do artigo, em resultados/falhas.json, nunca é regravado.
 Volta a simulação ao modo normal no fim.
 """
 import json
@@ -25,7 +26,8 @@ ESTUFA_3D = "http://localhost:3003"
 TABELA = "urn_ngsi-ld_Device_ESP32-001_Device"
 ACIONADORES = {"fan": ("fanState", "fanCheck"), "pump": ("pumpState", "pumpCheck"),
                "lamp": ("lampState", "lampCheck"), "mist": ("mistState", "mistCheck")}
-SAIDA = pathlib.Path(__file__).resolve().parent / "resultados" / "falhas.json"
+SAIDA = pathlib.Path(__file__).resolve().parent / "resultados" / "novas" / "falhas.json"
+DO_ARTIGO = SAIDA.parents[1] / "falhas.json"
 # O recvTime do Cygnus chega centenas de ms depois da publicação: a 20x, as 2 ou 3 medidas publicadas logo antes
 # da troca de fase caem na fase seguinte. Elas ficam fora da conta (o log da ESP32 mostra o FALHA na 1ª medida).
 GUARDA_S = 1.5
@@ -83,7 +85,7 @@ def relatorio(resultado):
     resultado["guarda_s"] = GUARDA_S
     for dados in resultado["fases"].values():
         dados["acionadores"] = contar(historico(dados["inicio_utc"], dados["fim_utc"]))
-    SAIDA.parent.mkdir(exist_ok=True)
+    SAIDA.parent.mkdir(parents=True, exist_ok=True)
     SAIDA.write_text(json.dumps(resultado, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"\n{'fase':20s} {'acionador':6s} {'relé ON':>8s} {'ON+FALHA':>9s} {'OFF+FALHA':>10s}  1ª ligada")
     for fase, dados in resultado["fases"].items():
@@ -95,7 +97,8 @@ def relatorio(resultado):
 
 def main():
     if sys.argv[1:2] == ["--recontar"]:              # refaz a conta sobre as janelas já gravadas
-        return relatorio(json.loads(SAIDA.read_text(encoding="utf-8")))
+        origem = SAIDA if SAIDA.exists() else DO_ARTIGO
+        return relatorio(json.loads(origem.read_text(encoding="utf-8")))
     duracao = float(sys.argv[1]) if len(sys.argv) > 1 else 180
     fator = float(sys.argv[2]) if len(sys.argv) > 2 else 20
     falhar(False)

@@ -218,3 +218,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Rodadas novas dos experimentos (latencia.sh, repetir.sh, falhas.py, autonomia.sh): os resultados
+# do artigo ficam em estufa/experimentos/resultados/ e não são regravados
+estufa/experimentos/resultados/novas/
