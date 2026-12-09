@@ -168,7 +168,7 @@ Fonte: [`modelo-ameacas.md`](modelo-ameacas.md).
 - **Primeira frase = resposta à pergunta, com número.** Teste da Aula 9: a última frase da Introdução e a primeira da Conclusão precisam responder uma à outra.
 - **Limitações:**
   - nó e física simulados;
-  - uma execução por condição;
+  - poucas execuções por condição (E1 e E2 com TLS: quatro; a mediana varia 3 % e 9 % entre elas);
   - validação do gêmeo favorável;
   - antecipar o ventilador ajuda pouco, porque o limite é físico (E3, sombra × gêmeo);
   - histórico perdido durante a queda da rede.

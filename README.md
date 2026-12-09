@@ -4,6 +4,25 @@
 
 Plataforma FIWARE da disciplina (Orion, IoT Agent JSON, Mosquitto, Cygnus, MySQL, Grafana), baseada no material de apoio da Aula 6.
 
+## Subir tudo: um comando
+
+Com o Docker aberto, da raiz do repositório:
+
+```bash
+bash estufa/subir.sh          # Linux, macOS, Codespace ou Git Bash no Windows
+```
+
+No Windows só com o Docker Desktop, sem Git nem Python: dois cliques em `estufa\subir.bat`.
+
+Na primeira vez leva uns 3 minutos, mais o download das imagens. Depois, abra o painel em http://localhost:3002, a estufa em 3D em http://localhost:3003 e o gêmeo em http://localhost:3004/estado. Para conferir as defesas: `bash estufa/seguranca/testar.sh` (17 de 17). Para parar sem perder o histórico: `cd fiware && docker compose stop`.
+
+**Por que não só `docker compose up`.** O `subir.sh` é o `docker compose up` de cada serviço, na ordem certa, com três passos que um `up` sozinho não faz:
+1. cria o `fiware/.env` com senhas aleatórias para o broker. Elas ficam fora do git ([risco R3](docs/modelo-ameacas.md)), e sem elas o Compose se recusa a subir;
+2. cadastra a estufa, a ESP32 e as subscrições no Orion e no IoT Agent (`estufa/configurar.py`) **antes** de a ESP32 publicar. Se ela publicasse antes, o IoT Agent criaria uma entidade crua (`Thing:estufa001`, Aula 8);
+3. sobe só a estufa: a Base do professor (`fiware/docker-compose.yml`, intacta) tem outros serviços das aulas, como a `esp32-simulada` e o `controlador`, que não fazem parte do projeto.
+
+A sequência, se quiser rodar à mão (de `fiware/`): `docker compose up -d mosquitto`, `up -d --wait orion iot-agent cygnus`, `python3 ../estufa/configurar.py`, `up -d --build esp32-estufa gravador-clima gemeo grafana-estufa estufa-3d`. O passo a passo está em [`estufa/README.md`](estufa/README.md). Testado do zero, num clone limpo, em 9/12/2026: tudo subiu em 2 min 50 s, com 17 de 17 nas defesas e 135 de 135 no modelo de dados.
+
 ## Como funciona (diagrama)
 
 ```mermaid
@@ -83,7 +102,7 @@ ferramentas/     scripts auxiliares (refazer_aula7.py, custo_cygnus.sql, latenci
 
 **Pré-requisitos:** Docker (no Windows, o Docker Desktop com WSL 2), Git e Python 3 (só a biblioteca padrão, para o `configurar.py`). No Windows, rode no **Git Bash** (vem com o Git) com o Docker Desktop aberto; o script acha o Python sozinho (`python3`, `python` ou `py`).
 
-Da raiz do repositório, um comando sobe (ou atualiza) tudo na ordem certa:
+Da raiz do repositório, um comando sobe (ou atualiza) tudo na ordem certa (veja [Subir tudo: um comando](#subir-tudo-um-comando)):
 
 ```bash
 git pull && bash estufa/subir.sh       # painel em http://localhost:3002 · estufa em 3D em http://localhost:3003 · gêmeo em http://localhost:3004/estado
@@ -94,7 +113,7 @@ git pull && bash estufa/subir.sh       # painel em http://localhost:3002 · estu
 2. Baixe o projeto em https://github.com/Kyourashi/Projeto-PEL220 → botão verde **Code** → **Download ZIP**, e extraia.
 3. Dê dois cliques em `estufa\subir.bat`.
 
-O `subir.bat` chama o `estufa/subir.ps1`, que faz o mesmo que o `subir.sh`. Se o PC não tiver Python, o `configurar.py` roda num contêiner `python:3.12-alpine`, que fala com a Base por `host.docker.internal`. No fim, a estufa em 3D abre no navegador. Na primeira vez, o Docker baixa as imagens, o que leva alguns minutos.
+O `subir.bat` chama o `estufa/subir.ps1`, que faz o mesmo que o `subir.sh`. Se o PC não tiver Python, o `configurar.py` roda num contêiner `python:3.12-alpine`, na rede do Docker da Base. No fim, a estufa em 3D abre no navegador. Na primeira vez, o Docker baixa as imagens, o que leva alguns minutos.
 
 O passo a passo e o que cada etapa faz estão em [`estufa/README.md`](estufa/README.md).
 

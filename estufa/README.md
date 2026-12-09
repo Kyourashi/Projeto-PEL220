@@ -751,6 +751,7 @@ Além do broker:
 |---|---|---|
 | `bash estufa/seguranca/testar.sh` | faz o papel do atacante: medida falsa, comando falso, escuta, senha errada, espião na rede, broker falso… | na tela (17 de 17) |
 | `bash estufa/experimentos/latencia.sh 1000 50 normal` | E1 e E2: latência da medida e do comando, contra a consulta periódica de 2 s | `estufa/experimentos/resultados/` |
+| `bash estufa/experimentos/repetir.sh 3 200 30` | repete as defesas e a latência e mede a variação entre as execuções (`variacao.py`) | `resultados/variacao.json` e a tabela na tela |
 | `py estufa/experimentos/persistencia.py` | erro da previsão de 1 h do gêmeo contra a persistência, no histórico do MySQL | na tela |
 | `py estufa/experimentos/falhas.py` | E5: trava as quatro cargas e confere o `FALHA` dos colaterais | `resultados/falhas.json` |
 | `bash estufa/experimentos/autonomia.sh` | E6: derruba o broker e conta as ações da regra local sem a rede | `resultados/autonomia.txt` |

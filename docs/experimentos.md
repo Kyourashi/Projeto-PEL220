@@ -73,6 +73,32 @@ Os números acima foram medidos em 7/12, com o MQTT sem TLS. Depois que o broker
 
 **Leitura.** A cifra custa uns 0,2 ms no broker. O aperto de mão acontece uma vez por conexão, que fica aberta, e não a cada medida. A notificação subiu 3 ms na mediana. O p95 subiu de 55 para 82 ms, mas o broker respondeu só por 0,2 ms disso: o resto está no IoT Agent e no Orion, que não mudaram, e a amostra é menor e de outro horário. Mesmo assim, o p95 usa 8 % do limite de 1 s (RNF1), e o comando continua dentro de 2 s (RNF2). Arquivos: `resultados/*-tls.*`.
 
+### Variação entre execuções (9/12/2026)
+
+Uma execução só não diz se o número se repete. Com o TLS ligado, a mesma condição rodou mais três vezes, sempre em sequência: primeiro as defesas (E4) e depois a latência (E1 e E2), porque o teste das defesas publica medidas falsas. Somando a execução `tls` acima, são **quatro execuções** de 200 medidas e 30 comandos cada:
+
+```bash
+bash estufa/experimentos/repetir.sh 3 200 30      # ~1 h; no fim, chama o variacao.py
+py estufa/experimentos/variacao.py exec-1 exec-2 exec-3 tls
+```
+
+| Execução | Broker: mediana · p95 | Notificação do Orion: mediana · p95 | Comando: mediana · p95 | Defesas (E4) |
+|---|---|---|---|---|
+| exec-1 | 1,8 · 2,6 ms | 32 · 70 ms | 98 · 225 ms | 17 de 17 |
+| exec-2 | 1,8 · 2,6 ms | 30 · 82 ms | 95 · 216 ms | 17 de 17 |
+| exec-3 | 1,7 · 2,5 ms | 30 · 51 ms | 94 · 269 ms | 17 de 17 |
+| tls | 1,8 · 2,5 ms | 31 · 82 ms | 80 · 132 ms | 17 de 17 (`seguranca-E4-tls-2026-12-09.txt`) |
+
+| Trecho | Mediana entre execuções (média ± desvio; faixa; CV) | p95 entre execuções (média ± desvio; faixa; CV) | As quatro juntas |
+|---|---|---|---|
+| ESP32 → broker entrega | 1,8 ± 0,1 ms; 1,7–1,8; 2,8 % | 2,5 ± 0,1 ms; 2,5–2,6; 2,3 % | n = 800: 1,8 ms; p95 = 2,6 ms |
+| **ESP32 → notificação do Orion** | **30,8 ± 1,0 ms**; 29,7–31,9; 3,1 % | **71 ± 14 ms**; 51–82; 20 % | n = 800: **30,5 ms; p95 = 74 ms** |
+| comando, ida e volta | 92 ± 8 ms; 80–98; 8,7 % | 211 ± 57 ms; 132–269; 27 % | n = 120: 90 ms; p95 = 217 ms |
+
+Nas quatro execuções, nenhuma medida se perdeu no Orion e nenhum comando ficou sem resposta.
+
+**Leitura.** A mediana se repete: varia 3 % entre as execuções na medida e 9 % no comando. O p95 varia mais (20 % e 27 %), porque com 200 medidas ele depende das ~10 mais lentas, e elas vêm de picos da máquina (um notebook rodando tudo). Mesmo o **pior p95** das quatro execuções fica longe dos limites: 82 ms contra 1 s na medida (RNF1) e 269 ms contra 2 s no comando (RNF2). A conclusão não depende da execução escolhida. Arquivos: `resultados/*-exec-*.*` e `resultados/variacao.json`.
+
 ## E2 · Latência do comando (RNF2)
 
 **Método.** `PATCH mistOff` no Orion e, em seguida, espera da notificação com `mistOff_status = OK`. O comando faz a ida e a volta completas: Orion → IoT Agent → MQTT → ESP32 → `cmdexe` → IoT Agent → Orion → notificação. São 50 comandos, um a cada 2 s, no mesmo script do E1.
@@ -176,7 +202,7 @@ bash estufa/experimentos/autonomia.sh 60 20
 
 - **Nó simulado.** A latência da rede Wi-Fi até o broker não entra; com a placa real, somam-se alguns ms a dezenas de ms, mais o efeito das reconexões. Os sensores simulados não têm a dinâmica da carga real (E5).
 - **Um só host.** Todos os serviços dividem a mesma CPU e o mesmo relógio. Isso é bom para medir (não há erro de sincronização entre relógios), mas a latência é a de uma pilha num notebook, não a de um servidor com rede entre os serviços.
-- **Uma execução por condição.** Cada experimento rodou uma vez (n = 1000 medidas, 50 comandos). A variabilidade entre execuções não foi medida.
+- **Poucas execuções por condição.** O E1 e o E2 sem TLS rodaram uma vez (n = 1000 medidas, 50 comandos). Com TLS, rodaram quatro vezes (n = 200 e 30 cada), e a variação entre elas está medida (mediana: CV de 3 % e 9 %). O E3, o E5 e o E6 rodaram uma vez cada; o E3 foi repetido em 8/12 sobre todo o histórico e manteve o resultado.
 - **Linha de base da consulta.** A consulta a cada 2 s é a das telas; um consumidor que consultasse mais rápido veria mais medidas, com mais carga no Orion.
 - **Validação do gêmeo favorável.** O modelo do gêmeo tem a mesma estrutura da física simulada (E3); o erro com a estufa real será maior.
 - **Comando único.** O E2 usou só o `mistOff`; os outros comandos fazem o mesmo caminho.

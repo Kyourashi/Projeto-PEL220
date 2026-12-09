@@ -49,6 +49,8 @@ As Figuras 1 a 3 (a arquitetura, o painel e a estufa 3D) são diagramas e captur
 | `seguranca-E4-2026-12-09.txt` | E4 com as defesas de 9/12 antes do TLS: senhas fora do git, portas locais e o portão do gêmeo. 13 de 13 |
 | `seguranca-E4-tls-2026-12-09.txt` | E4 com o TLS na 8883 (A10 a A13: senha certa na 1883, texto claro na 8883, espião no caminho, broker falso). **17 de 17**. É o número que vale para o artigo |
 | `*-tls.*` | E1 e E2 de novo com o TLS (n = 200 medidas e 30 comandos): o custo do TLS em `docs/experimentos.md` |
+| `*-exec-1.*` a `*-exec-3.*`, `seguranca-exec-*.txt` | mais três execuções com o TLS (`repetir.sh`), cada uma com as defesas (17 de 17) e a latência |
+| `variacao.json` | a variação entre as quatro execuções com TLS (exec-1 a exec-3 e tls): média ± desvio, faixa e CV da mediana e do p95 |
 | `persistencia-E3-rerodado-2026-12-08.txt` | E3 rodado de novo em 8/12, sobre o histórico inteiro do MySQL: gêmeo 0,17 °C (n = 10.883) contra 1,04 °C da persistência (n = 11.073). **O artigo usa a execução de 7/12** (0,22 °C, n = 987); a de 8/12 mostra que o resultado se mantém com 11 vezes mais dados |
 
 ## Como gerar de novo
