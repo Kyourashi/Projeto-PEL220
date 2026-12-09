@@ -66,7 +66,8 @@ try {
     } else {
         Write-Host '   (Python não encontrado: o configurar.py roda num contêiner python:3.12-alpine)'
         # na rede do Docker: o Orion e o IoT Agent só aceitam este computador (127.0.0.1), não o host.docker.internal
-        Rodar 'configurar.py' { docker run --rm --network fiware_default `
+        $proj = if ($env:COMPOSE_PROJECT_NAME) { $env:COMPOSE_PROJECT_NAME } else { 'fiware' }   # prefixo da rede do Compose
+        Rodar 'configurar.py' { docker run --rm --network "${proj}_default" `
             -e ORION=http://orion:1026 -e IOTA=http://iot-agent:4041 -e CYGNUS_API=http://cygnus:5080 `
             -e PYTHONUTF8=1 -v "${raiz}:/repo" -w /repo python:3.12-alpine python estufa/configurar.py }
     }

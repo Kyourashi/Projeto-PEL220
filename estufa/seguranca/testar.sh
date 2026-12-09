@@ -21,8 +21,9 @@ docker run --rm -v $FALSO:/f --entrypoint sh pel220/certificados:1.0 -c \
      -subj "/O=Impostor/CN=mosquitto" -addext "subjectAltName=DNS:mosquitto,DNS:localhost,IP:127.0.0.1" \
      -keyout falso.key -out falso.crt 2>/dev/null && chmod 644 falso.key falso.crt'
 
-docker run --rm --network fiware_default -e PYTHONUNBUFFERED=1 -e RESUMO=0 --env-file "$ENVF" \
-  -v "$AQUI:/seguranca:ro" -v fiware_mqtt-tls:/tls:ro -v $FALSO:/falso:ro \
+PROJ="${COMPOSE_PROJECT_NAME:-fiware}"   # o prefixo da rede e dos volumes do Compose (o nome da pasta fiware/)
+docker run --rm --network "${PROJ}_default" -e PYTHONUNBUFFERED=1 -e RESUMO=0 --env-file "$ENVF" \
+  -v "$AQUI:/seguranca:ro" -v "${PROJ}_mqtt-tls:/tls:ro" -v $FALSO:/falso:ro \
   --entrypoint python pel220/esp32-estufa:1.0 /seguranca/testar_seguranca.py \
   | tee "$SAIDA" || true
 n=$(grep -cE '^(PASSOU|FALHOU)' "$SAIDA" || true)
