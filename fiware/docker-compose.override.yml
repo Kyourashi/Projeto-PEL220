@@ -23,21 +23,49 @@ services:
     # to be running already" e exit 1. Com o /tmp em memória, o arquivo some a cada partida.
     tmpfs:
       - /tmp
+    # Segurança (risco R1, docs/modelo-ameacas.md): o Orion não tem login. Publicado só no
+    # 127.0.0.1, ele atende este computador (scripts, Postman, configurar.py) e os contêineres
+    # pela rede do Docker, mas não outra máquina da rede: ninguém de fora muda um limite.
+    # O "!override" troca a lista da Base em vez de somar a ela. Teste: bash estufa/seguranca/testar.sh
+    ports: !override
+      - "127.0.0.1:1026:1026"
+
+  # As outras portas sem login da Base: o mesmo tratamento (só este computador)
+  mongo-db:
+    ports: !override
+      - "127.0.0.1:27017:27017"
+  mysql-db:
+    ports: !override
+      - "127.0.0.1:3306:3306"
+  cygnus:
+    ports: !override
+      - "127.0.0.1:5050:5050"
+      - "127.0.0.1:5080:5080"
 
   # --- Segurança: o broker com senha e ACL (docs/modelo-ameacas.md) -----------------
   mosquitto:
     # Troca só o arquivo de configuração (mesmo caminho no contêiner): o da Base fica intacto.
     # O anônimo continua no tenant ccm130 da Base; o tenant estufa exige usuário e senha.
     # Teste: bash estufa/seguranca/testar.sh
+    # As senhas vêm do fiware/.env (fora do git; crie com python3 ../estufa/seguranca/criar_env.py, ou
+    # rode o subir.sh/subir.ps1, que o criam). O iniciar.sh gera o arquivo de senhas (hash) a cada partida.
+    entrypoint: ["/bin/sh", "/estufa/iniciar.sh"]
+    environment:
+      - MQTT_SENHA_IOTA=${MQTT_SENHA_IOTA:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}
+      - MQTT_SENHA_ESP32=${MQTT_SENHA_ESP32:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}
+      - MQTT_SENHA_MONITOR=${MQTT_SENHA_MONITOR:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}
+      - MQTT_SENHA_TESTE=${MQTT_SENHA_TESTE:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}
     volumes:
       - ../estufa/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
-      - ../estufa/mosquitto/senhas:/mosquitto/config/senhas:ro
       - ../estufa/mosquitto/acl:/mosquitto/config/acl:ro
+      - ../estufa/mosquitto/iniciar.sh:/estufa/iniciar.sh:ro
 
   iot-agent:
+    ports: !override                               # risco R1: a API de provisionamento só neste computador
+      - "127.0.0.1:4041:4041"
     environment:
       - IOTA_MQTT_USERNAME=iotagent                # usuário do broker (estufa/mosquitto/acl)
-      - IOTA_MQTT_PASSWORD=${MQTT_SENHA_IOTA:-iota-estufa-2026}   # senha de laboratório: troque fora da aula
+      - IOTA_MQTT_PASSWORD=${MQTT_SENHA_IOTA:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}
 
   # --- O nó da estufa (tenant estufa) ---------------------------------------------
   esp32-estufa:
@@ -54,7 +82,7 @@ services:
       - MQTT_HOST=mosquitto
       - MQTT_PORT=1883
       - MQTT_USUARIO=estufa001                     # o broker exige senha no tenant estufa (estufa/mosquitto/acl)
-      - MQTT_SENHA=${MQTT_SENHA_ESP32:-esp32-estufa-2026}   # senha de laboratório: troque fora da aula
+      - MQTT_SENHA=${MQTT_SENHA_ESP32:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}
       - INTERVALO=5
       - LIGA_VENT=24        # os limites da AgriGreenhouse:001 (fanOnTemperature …), para alface
       - DESLIGA_VENT=22

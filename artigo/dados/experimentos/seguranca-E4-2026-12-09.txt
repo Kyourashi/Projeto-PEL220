@@ -1,0 +1,16 @@
+# Saída de: bash estufa/seguranca/testar.sh  (2026-12-09 12:04 UTC)
+PASSOU  A1  medida falsa anônima em /json/estufa/estufa001/attrs: esperado PUBACK 0x87 e o Orion nunca com 99.9 °C, obtido PUBACK 0x87 (Not authorized), Orion nunca mostrou 99.9 °C em 3 s
+PASSOU  A2  comando pumpOn anônimo em /estufa/estufa001/cmd: esperado PUBACK 0x87, obtido PUBACK 0x87 (Not authorized)
+PASSOU  A3  espionar /json/estufa/# sem senha: esperado nenhuma medida em 12 s, obtido 0 medidas
+PASSOU  C2  Base: publicar anônimo em /json/ccm130/…: esperado PUBACK 0x00, obtido PUBACK 0x00 (Success)
+PASSOU  C3  Aula 7: publicar anônimo em pel220/…: esperado PUBACK aceito (< 0x80; 0x10 = ninguém assinando), obtido PUBACK 0x10 (No matching subscribers)
+PASSOU  A4  conectar como estufa001 com senha errada: esperado CONNACK recusado (0x86 ou 0x87), obtido CONNACK 0x87 (Not authorized)
+PASSOU  A5  estufa001 publicando como outro nó: esperado PUBACK 0x87, obtido PUBACK 0x87 (Not authorized)
+PASSOU  A6  estufa001 mandando comando a si mesma: esperado PUBACK 0x87, obtido PUBACK 0x87 (Not authorized)
+PASSOU  A7  estufa001 (senha certa) publicando 36.6 °C, com o gêmeo em 28.64 °C: esperado o gêmeo rejeita e a estimativa fica (±1,5 °C), obtido PUBACK 0x00 (Success), rejeitadas 1 → 2, estimativa 28.64 → 28.64 °C
+PASSOU  C1  a ESP32 (com senha) continua publicando: esperado uma medida em até 20 s, obtido recebida
+PASSOU  A8  Orion (1026) e IoT Agent (4041), sem login, abertos para a rede: esperado só em 127.0.0.1, obtido 1026/tcp em 127.0.0.1;  4041/tcp em 127.0.0.1
+PASSOU  A9  MongoDB, MySQL e Cygnus abertos para a rede: esperado só em 127.0.0.1, obtido 27017/tcp em 127.0.0.1;  3306/tcp em 127.0.0.1;  5050/tcp em 127.0.0.1; 5080/tcp em 127.0.0.1
+PASSOU  C4  o Orion continua atendendo este computador: esperado GET localhost:1026/version responde, obtido respondeu
+
+13 de 13 testes passaram

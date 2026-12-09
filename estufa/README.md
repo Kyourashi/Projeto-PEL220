@@ -723,19 +723,23 @@ Por isso, no tenant `estufa`, o `gravador-clima` faz a troca:
 
 O Mosquitto da estufa pede **usuário e senha** e aplica uma **ACL por usuário** (`estufa/mosquitto/`):
 
-| Usuário | Senha de laboratório | Pode |
+| Usuário | Senha (no `fiware/.env`) | Pode |
 |---|---|---|
-| `estufa001` (a ESP32) | `esp32-estufa-2026` (`MQTT_SENHA_ESP32`) | publicar só as próprias medidas e respostas; ler só os próprios comandos |
-| `iotagent` | `iota-estufa-2026` (`MQTT_SENHA_IOTA`) | tudo |
-| `monitor` | `monitor-estufa-2026` | só ler as medidas (MQTTX, testes) |
-| `teste` | `teste-estufa-2026` | só a chave `estufateste` (`modelo-dados/testar_modelo.py`) |
+| `estufa001` (a ESP32) | `MQTT_SENHA_ESP32` | publicar só as próprias medidas e respostas; ler só os próprios comandos |
+| `iotagent` | `MQTT_SENHA_IOTA` | tudo |
+| `monitor` | `MQTT_SENHA_MONITOR` | só ler as medidas (MQTTX, testes) |
+| `teste` | `MQTT_SENHA_TESTE` | só a chave `estufateste` (`modelo-dados/testar_modelo.py`) |
 | anônimo | — | só o tenant da Base (`/json/ccm130/#`) e as subscrições da Aula 7 (`pel220/#`) |
 
-Para olhar as medidas no MQTTX, conecte em `localhost:1883` como `monitor` e assine `/json/estufa/+/attrs`. As senhas são de laboratório: fora da aula, troque-as (veja [`docs/modelo-ameacas.md`](../docs/modelo-ameacas.md), risco R3).
+**As senhas não estão no repositório.** Na primeira vez, o `subir.sh` (ou o `subir.ps1`) cria o `fiware/.env` com senhas aleatórias. O arquivo fica fora do git, e as senhas dele não mudam nas próximas vezes. Para criar o arquivo sem subir a pilha: `python3 estufa/seguranca/criar_env.py`. O Mosquitto gera o arquivo de senhas (hash PBKDF2) a cada partida, a partir desse `.env`. Sem o `.env`, o `docker compose` avisa e não sobe. Para olhar as medidas no MQTTX, conecte em `localhost:1883` como `monitor`, com a `MQTT_SENHA_MONITOR` do `.env`, e assine `/json/estufa/+/attrs`.
+
+Além do broker:
+- **Portas sem login só neste computador.** O Orion (1026), o IoT Agent (4041), o MongoDB, o MySQL e o Cygnus são publicados só no `127.0.0.1`. Scripts, Postman e `configurar.py` continuam funcionando aqui, e outra máquina da rede não chega neles. O painel (3002), a estufa 3D (3003) e o gêmeo (3004) seguem abertos, para mostrar em outro aparelho.
+- **O gêmeo rejeita a medida impossível.** É o caso de uma medida fora da física, ou de um salto que o modelo não explica (mais de 6 desvios e mais de 3 °C num passo de 6 min). Ela não entra no filtro nem nas decisões, e aparece em `rejectedMeasurements` e `lastRejectedMeasurement`. Um salto de verdade se repete e se mantém: depois de 3 medidas coerentes, o gêmeo se ressincroniza. Detalhes em [`docs/modelo-ameacas.md`](../docs/modelo-ameacas.md).
 
 | Comando | O que faz | Resultado em |
 |---|---|---|
-| `bash estufa/seguranca/testar.sh` | faz o papel do atacante: medida falsa, comando falso, escuta, senha errada… | na tela (9 de 9) |
+| `bash estufa/seguranca/testar.sh` | faz o papel do atacante: medida falsa, comando falso, escuta, senha errada… | na tela (13 de 13) |
 | `bash estufa/experimentos/latencia.sh 1000 50 normal` | E1 e E2: latência da medida e do comando, contra a consulta periódica de 2 s | `estufa/experimentos/resultados/` |
 | `py estufa/experimentos/persistencia.py` | erro da previsão de 1 h do gêmeo contra a persistência, no histórico do MySQL | na tela |
 | `py estufa/experimentos/falhas.py` | E5: trava as quatro cargas e confere o `FALHA` dos colaterais | `resultados/falhas.json` |

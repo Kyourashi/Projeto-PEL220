@@ -101,7 +101,7 @@ print(f"subscrição {SUB} → http://{EU}:{PORTA}/notify", flush=True)
 
 # --- t1: o broker entregando a um assinante -------------------------------------------
 mon = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"latencia-{time.time_ns()}")
-mon.username_pw_set("monitor", os.getenv("MQTT_SENHA_MONITOR", "monitor-estufa-2026"))
+mon.username_pw_set("monitor", os.environ["MQTT_SENHA_MONITOR"])
 
 
 def ao_receber(cl, ud, msg):

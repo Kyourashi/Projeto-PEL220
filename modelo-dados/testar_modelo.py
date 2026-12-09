@@ -54,7 +54,18 @@ TENANT = {"fiware-service": "estufa_teste", "fiware-servicepath": "/"}   # não 
 APIKEY = "estufateste"                                                  # nem a chave da ESP32 no ar
 DEVICE_ID = "teste001"
 # o broker pede senha (estufa/mosquitto): o usuário "teste" só escreve e lê a chave de teste
-MQTT_LOGIN = ["-u", os.getenv("MQTT_USUARIO_TESTE", "teste"), "-P", os.getenv("MQTT_SENHA_TESTE", "teste-estufa-2026")]
+def _senha_teste():
+    """A senha do usuário teste: da variável MQTT_SENHA_TESTE ou do fiware/.env (fora do git)."""
+    if os.getenv("MQTT_SENHA_TESTE"):
+        return os.environ["MQTT_SENHA_TESTE"]
+    env = pathlib.Path(__file__).resolve().parents[1] / "fiware" / ".env"
+    for linha in env.read_text(encoding="utf-8").splitlines() if env.exists() else []:
+        if linha.startswith("MQTT_SENHA_TESTE="):
+            return linha.split("=", 1)[1].strip()
+    sys.exit("Falta a senha do broker: crie o fiware/.env com python3 estufa/seguranca/criar_env.py")
+
+
+MQTT_LOGIN = ["-u", os.getenv("MQTT_USUARIO_TESTE", "teste"), "-P", _senha_teste()]
 DEVICE = "urn:ngsi-ld:Device:ESP32-001"
 ESTUFA = "urn:ngsi-ld:AgriGreenhouse:001"
 CLIMA = "urn:ngsi-ld:WeatherObserved:FEI"

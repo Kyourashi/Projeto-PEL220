@@ -22,6 +22,9 @@ done
 [ -n "$PY" ] || { echo "Python 3 não encontrado. Instale em https://www.python.org/downloads/"; exit 1; }
 [ "${SEM_BUILD:-}" = 1 ] && BUILD="--no-build"     # só para testes sem acesso ao PyPI
 
+echo "== 0/5 Senhas do broker no fiware/.env (fora do git; as que existem não mudam)"
+$PY ../estufa/seguranca/criar_env.py
+
 echo "== 1/5 Parando a ESP32 e o gravador do clima (voltam depois do cadastro)"
 docker compose stop esp32-estufa gravador-clima
 

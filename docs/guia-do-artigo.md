@@ -43,7 +43,7 @@ Também falta:
   - os limites eram 1 s e 2 s.
 - **Gêmeo:** prevê a temperatura de 1 h à frente com **0,22 °C** de erro médio (n = 987), contra 1,02 °C da persistência.
 - **Acionadores:** os sensores colaterais acusaram **100 %** das medidas com a carga travada (1.523 de 1.523), sem nenhum alarme falso.
-- **Segurança:** com senha e ACL no broker, a medida falsa que o broker anônimo aceitava foi recusada (**9 de 9** testes, contra 2 de 8).
+- **Segurança:** com senha e ACL no broker, a medida falsa que o broker anônimo aceitava foi recusada (**13 de 13** testes, contra 2 de 8). Mesmo com a senha certa, o gêmeo rejeita o salto falso de +8 °C.
 - **Autonomia:** sem a rede por 60 s (24 h simuladas), a regra local agiu 16 vezes nos limites, e a placa reconectou em 1,6 s.
 - **TRL 4:** sistema integrado em laboratório, com o nó simulado.
 
@@ -151,9 +151,18 @@ Fonte: [`modelo-ameacas.md`](modelo-ameacas.md).
   - medida falsa (*spoofing*);
   - comando falso (*tampering*);
   - escuta (*information disclosure*).
-- Defesa: senha + ACL por usuário. Teste: 2 de 8 → 9 de 9; a medida falsa de 99,9 °C chegava ao Orion antes e foi recusada depois.
+- Defesa em camadas:
+  - **broker:** senha + ACL por usuário;
+  - **plataforma:** portas sem login só no `127.0.0.1`;
+  - **gêmeo:** rejeita a medida que o modelo não explica;
+  - **segredos:** as senhas ficam fora do git, no `fiware/.env`.
+- Teste: 2 de 8 → 13 de 13. A medida falsa de 99,9 °C chegava ao Orion antes e foi recusada depois. Com a senha certa, o salto de +8 °C chega ao Orion, mas o gêmeo a rejeita.
 - Pontos únicos de falha e o processo sem rede: o broker; o E6 mostra a borda funcionando sem ele.
-- Riscos que ficam: Orion e IoT Agent sem autenticação, MQTT sem TLS e as senhas de laboratório.
+- Riscos que ficam:
+  - Orion e IoT Agent sem login, embora só neste computador;
+  - MQTT sem TLS;
+  - a medida falsa com a senha certa ainda vai para o histórico;
+  - o Grafana com `admin`/`admin`.
 
 ### VIII · Conclusão (0,5 pág.) — critério 8
 - **Primeira frase = resposta à pergunta, com número.** Teste da Aula 9: a última frase da Introdução e a primeira da Conclusão precisam responder uma à outra.
@@ -240,7 +249,7 @@ Os títulos afirmam: lendo só os títulos, a banca entende o trabalho. Todos fa
 | 9 | É um gêmeo: os dois sentidos são automáticos, e ele prevê 1 h com 0,22 °C de erro | classificação, sincronização, maturidade | 1,5 min |
 | 10 | A medida chega em 28 ms (p95 = 55 ms), 38 vezes mais rápido que a consulta | a CDF | 1,5 min |
 | 11 | Os colaterais acusaram as 1.523 medidas com a carga travada, sem alarme falso | o E5; o E6 em uma linha | 1,5 min |
-| 12 | Senha e ACL no broker recusaram a medida falsa que a conexão anônima aceitava | ameaça → defesa → teste (2/8 → 9/9) | 1 min |
+| 12 | Senha e ACL no broker recusaram a medida falsa que a conexão anônima aceitava | ameaça → defesa → teste (2/8 → 13/13) | 1 min |
 | 13 | Funciona integrado em laboratório (TRL 4); falta a placa real | resposta, limitações, próximos passos | 1 min |
 | 14 | Referências e obrigado; depois, slides de apoio | apoio: tabela por trecho, sombra × gêmeo, riscos que ficam | — |
 

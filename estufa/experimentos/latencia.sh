@@ -9,6 +9,11 @@ AQUI="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$AQUI/resultados"
 export MSYS_NO_PATHCONV=1             # Git Bash no Windows: não converter os caminhos do contêiner
 docker rm -f latencia >/dev/null 2>&1 || true
+RAIZ="$(cd "$AQUI/../.." && pwd)"
+[ -f "$RAIZ/fiware/.env" ] || { echo "Falta o fiware/.env (senhas do broker): rode bash estufa/subir.sh"; exit 1; }
+ENVF="$RAIZ/fiware/.env"
+command -v cygpath >/dev/null && ENVF="$(cygpath -w "$ENVF")"   # Git Bash: o docker.exe quer o caminho do Windows
 docker run --rm --name latencia --hostname latencia --network fiware_default -e PYTHONUNBUFFERED=1 \
+  --env-file "$ENVF" \
   -v "$AQUI:/experimentos:ro" -v "$AQUI/resultados:/resultados" \
   --entrypoint python pel220/esp32-estufa:1.0 /experimentos/latencia.py "${1:-200}" "${2:-30}" "${3:-normal}"

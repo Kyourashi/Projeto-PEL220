@@ -35,10 +35,27 @@ try {
         }
     }
 
+    # Senhas do broker no fiware\.env, fora do git (o mesmo que estufa/seguranca/criar_env.py faz, sem Python)
+    Write-Host '== 0/5 Senhas do broker no fiware\.env (as que existem não mudam)'
+    $envArq = Join-Path $raiz 'fiware\.env'
+    $texto = if (Test-Path $envArq) { [IO.File]::ReadAllText($envArq) } else {
+        "# Senhas do broker MQTT da estufa: geradas pelo subir.ps1 (ou criar_env.py), FORA do git.`n" }
+    $gerador = [Security.Cryptography.RandomNumberGenerator]::Create()
+    foreach ($nome in 'MQTT_SENHA_IOTA', 'MQTT_SENHA_ESP32', 'MQTT_SENHA_MONITOR', 'MQTT_SENHA_TESTE') {
+        if ($texto -notmatch "(?m)^$nome=") {
+            $bytes = New-Object byte[] 18; $gerador.GetBytes($bytes)
+            $senha = [Convert]::ToBase64String($bytes).Replace('+', '-').Replace('/', '_')
+            $texto += "$nome=$senha`n"
+            Write-Host "   senha nova: $nome"
+        }
+    }
+    [IO.File]::WriteAllText($envArq, $texto, (New-Object Text.UTF8Encoding $false))
+
     Write-Host '== 1/5 Parando a ESP32 e o gravador do clima (voltam depois do cadastro)'
     Rodar 'parar a ESP32' { docker compose stop esp32-estufa gravador-clima }
 
     Write-Host '== 2/5 Orion, IoT Agent e Cygnus (na primeira vez baixa as imagens: alguns minutos)'
+    Rodar 'subir o Mosquitto' { docker compose up -d mosquitto }
     Rodar 'subir o Orion' { docker compose up -d --wait orion }
     Rodar 'subir o IoT Agent' { docker compose up -d --wait iot-agent }
     Rodar 'subir o Cygnus' { docker compose up -d --wait cygnus }
@@ -48,9 +65,10 @@ try {
         Rodar 'configurar.py' { & $py (Join-Path $estufa 'configurar.py') }
     } else {
         Write-Host '   (Python não encontrado: o configurar.py roda num contêiner python:3.12-alpine)'
-        Rodar 'configurar.py' { docker run --rm --add-host=host.docker.internal:host-gateway `
-            -e FIWARE_HOST=host.docker.internal -e PYTHONUTF8=1 -v "${raiz}:/repo" -w /repo `
-            python:3.12-alpine python estufa/configurar.py }
+        # na rede do Docker: o Orion e o IoT Agent só aceitam este computador (127.0.0.1), não o host.docker.internal
+        Rodar 'configurar.py' { docker run --rm --network fiware_default `
+            -e ORION=http://orion:1026 -e IOTA=http://iot-agent:4041 -e CYGNUS_API=http://cygnus:5080 `
+            -e PYTHONUTF8=1 -v "${raiz}:/repo" -w /repo python:3.12-alpine python estufa/configurar.py }
     }
 
     Write-Host '== 4/5 ESP32, gravador do clima, gêmeo digital, painel e estufa em 3D'

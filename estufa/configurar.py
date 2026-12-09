@@ -39,10 +39,10 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-# FIWARE_HOST: onde as portas da Base estão (o subir.ps1 roda este script num contêiner e usa host.docker.internal)
+# FIWARE_HOST: onde as portas da Base estão (padrão: este computador). ORION, IOTA e CYGNUS_API trocam cada endereço
 HOST = os.environ.get("FIWARE_HOST", "localhost")
-ORION = f"http://{HOST}:1026"
-IOTA = f"http://{HOST}:4041"
+ORION = os.environ.get("ORION", f"http://{HOST}:1026")   # o subir.ps1 sem Python usa a rede do Docker: http://orion:1026
+IOTA = os.environ.get("IOTA", f"http://{HOST}:4041")
 TENANT = {"fiware-service": "estufa", "fiware-servicepath": "/"}
 RAIZ = pathlib.Path(__file__).resolve().parent.parent
 MODELO = RAIZ / "modelo-dados"
@@ -142,7 +142,7 @@ def essencia_sub(s):
 print("0. Serviços")
 esperar("Orion", f"{ORION}/version")
 esperar("IoT Agent", f"{IOTA}/iot/about")
-esperar("Cygnus", f"http://{HOST}:5080/v1/version")
+esperar("Cygnus", os.environ.get("CYGNUS_API", f"http://{HOST}:5080") + "/v1/version")
 
 print("1. A estufa no Orion (tenant estufa)")
 estufa = json.loads((MODELO / "exemplos" / "AgriGreenhouse.json").read_text(encoding="utf-8"))

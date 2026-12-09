@@ -46,6 +46,7 @@ As Figuras 1 a 3 (a arquitetura, o painel e a estufa 3D) são diagramas e captur
 | `falhas.json` | E5: por fase e por acionador, quantas medidas, quantas com o relé ligado e quantas com FALHA |
 | `autonomia.txt` | E6: o log das 16 ações da regra local durante os 60 s sem o broker, e a reconexão em 1,6 s |
 | `seguranca-E4-rerodado-2026-12-08.txt` | E4: a saída do teste de segurança, rodado de novo em 8/12, com o mesmo resultado de 9 de 9 |
+| `seguranca-E4-2026-12-09.txt` | E4 com as defesas novas: senhas fora do git, portas locais e o portão do gêmeo. **13 de 13**. É o número que vale para o artigo |
 | `persistencia-E3-rerodado-2026-12-08.txt` | E3 rodado de novo em 8/12, sobre o histórico inteiro do MySQL: gêmeo 0,17 °C (n = 10.883) contra 1,04 °C da persistência (n = 11.073). **O artigo usa a execução de 7/12** (0,22 °C, n = 987); a de 8/12 mostra que o resultado se mantém com 11 vezes mais dados |
 
 ## Como gerar de novo

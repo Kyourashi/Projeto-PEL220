@@ -41,6 +41,8 @@
    3. valida: compara a previsão feita há 1 h com a medida de agora (erro de 1 h);
    4. detecta anomalias: medida longe do modelo (inovação), vazão baixa com a bomba
       ligada, aspersão sem efeito no solo, caixa mudando sem explicação, ventilador sem efeito;
+      e REJEITA a medida impossível (fora da física, ou um salto que o modelo não explica):
+      ela não entra no filtro nem nas decisões (defesa em profundidade, docs/modelo-ameacas.md);
    5. decide e atua (GEMEO_COMANDA=1): ventilador, aspersão e névoa antecipados;
    6. publica tudo no Orion (DigitalTwin:Estufa-001) e responde cenários "e se":
         GET /e-se?fanOnTemperature=26&irrigationOnSoilMoisture=25&dias=2
@@ -68,9 +70,12 @@
    INTERVALO (5) s · PERIODO_LUZ (1200) s: o relógio da ESP32 (cada medida = 6 min simulados)
    PICO_LUX (50000) · NOITE_LUX (500) · AMPLITUDE_FORA (6) °C · CAIXA_RETOMA (150) L
    INVARIANTE_TMAX (30) °C: acima disso a alface sofre calor (premissa da propriedade de segurança)
+   PORTAO_SIGMA (6) · PORTAO_MIN (3) °C: a medida é rejeitada se a temperatura se afasta do que o
+     modelo esperava mais que max(PORTAO_SIGMA desvios da inovação, PORTAO_MIN °C)
 ============================================================================
 """
 
+import copy
 import json
 import math
 import os
@@ -118,6 +123,12 @@ RAZAO_K = TAU_VENTILADA / TAU_FECHADA                   # K_fechada / K_ventilad
 EXCESSO, GANHO_SOL = 1.5, 12.0                          # °C: S/K da estufa fechada (de noite e ao sol pleno)
 INVARIANTE_TMAX = float(os.getenv("INVARIANTE_TMAX", "30"))   # °C: propriedade de segurança (premissa, alface)
 NEVOA_C = 2.5
+# Portão de plausibilidade (defesa em profundidade): mesmo com a senha certa no broker, uma medida
+# falsa não engana o gêmeo. O salto de verdade (ex.: troca de modo) persiste e o gêmeo se ressincroniza.
+PORTAO_SIGMA = float(os.getenv("PORTAO_SIGMA", "6"))    # desvios-padrão da inovação (NIS > 36)
+PORTAO_MIN = float(os.getenv("PORTAO_MIN", "3"))        # °C: nunca rejeita abaixo disto num passo de 6 min
+FAIXA_AR = (-10.0, 55.0)                                # °C: fora disto não é uma estufa de alface (física)
+CONFIRMA_SALTO = 3                                      # medidas seguidas, coerentes, por >= 2 intervalos
 AREA, PROF, EFICIENCIA, CAP_CAMPO = 25.2, 0.08, 0.85, 50.0
 L_POR_PONTO = AREA * PROF * 10                          # 20,2 L por ponto de umidade do solo
 VAZAO_LPM, BOIA_LPM, NEBLINA_LPM = 18.0, 3.0, 1.0
@@ -344,6 +355,8 @@ class Gemeo:
         self.descartadas = self.perdidas = self.ressincronizacoes = 0
         self.pendentes, self.confirmados, self.nao_confirmados = {}, 0, 0
         self.aviso_comando, self.aviso_ate = None, -1
+        self.rejeitadas, self.ultima_rejeitada, self.suspeitas = 0, "nenhuma", []
+        self.aviso_rejeicao, self.aviso_rej_ate = None, -1
 
     def passo(self, z):
         """Uma medida da ESP32 (keyValues). Devolve os comandos a mandar, [(comando, motivo)]."""
@@ -353,6 +366,17 @@ class Gemeo:
             return []
         # entrega (Aula 5): repetida ou fora de ordem é descartada pelo instante; perdas, só predição
         agora, extras = instante(z.get("TimeInstant")), 0
+        # plausibilidade: a medida impossível não entra no filtro nem nas decisões (nem conta como passo)
+        motivo = self._implausivel(z, t, m, v, fora, q, agora)
+        if motivo:
+            self.rejeitadas += 1
+            self.ultima_rejeitada = seguro(motivo)
+            self.aviso_rejeicao, self.aviso_rej_ate = f"medida rejeitada: {motivo}", self.relogio.k + 3
+            self.anomalia = seguro(self.aviso_rejeicao)
+            self.saida.update({"rejectedMeasurements": self.rejeitadas,
+                               "lastRejectedMeasurement": self.ultima_rejeitada, "anomaly": self.anomalia})
+            log("medida REJEITADA:", motivo)
+            return []
         if agora is not None and self.ultimo_instante is not None:
             delta = (agora - self.ultimo_instante).total_seconds()
             if delta <= 0:
@@ -451,6 +475,7 @@ class Gemeo:
             "anomaly": self.anomalia, "lastDecision": self.decisao, "decisionsCount": self.n_decisoes,
             "commandsConfirmed": self.confirmados, "commandsUnconfirmed": self.nao_confirmados,
             "droppedNotifications": self.descartadas, "lostMeasurements": self.perdidas,
+            "rejectedMeasurements": self.rejeitadas, "lastRejectedMeasurement": self.ultima_rejeitada,
             "twinMode": "gemeo digital: observa e comanda" if COMANDA else "sombra digital: so observa",
             "dayPhase": round(fase / (2 * math.pi) * 24, 1) if self.relogio.conhecido else None,
             "assimilatedSamples": self.amostras,
@@ -458,6 +483,44 @@ class Gemeo:
         self.anterior = {**reles, "t": t, "m": m, "caixa": caixa, "q": q}
         self.ultima_medida = z.get("TimeInstant")
         return comandos
+
+    def _implausivel(self, z, t, m, v, fora, q, agora):
+        """Motivo para rejeitar a medida, ou None. Não mexe no filtro: prevê numa cópia."""
+        if not FAIXA_AR[0] <= t <= FAIXA_AR[1] or not 0.0 <= m <= 100.0:
+            self.suspeitas = []                           # fora da física: nunca vira ressincronização
+            return f"fora da faixa física: ar a {t:.1f} °C, solo a {m:.1f} %"
+        if self.calor is None or self.anterior is None:
+            return None
+        if agora is not None and self.ultimo_instante is not None:
+            if (agora - self.ultimo_instante).total_seconds() > 60:
+                return None                               # parada longa: o passo() ressincroniza do zero
+        calor, solo = self.calor, self.solo
+        self.calor, self.solo = copy.deepcopy(calor), copy.deepcopy(solo)
+        try:
+            self._predizer(self.anterior, fora / PICO_LUX, self.relogio.fase(1), v, q)
+            esperado, desvio = self.calor.x[0], math.sqrt(self.calor.P[0][0] + self.calor.R)
+        finally:
+            self.calor, self.solo = calor, solo
+        if abs(t - esperado) <= max(PORTAO_SIGMA * desvio, PORTAO_MIN):
+            self.suspeitas = []
+            return None
+        # salto de verdade? várias medidas seguidas, coerentes entre si, por pelo menos dois intervalos
+        if self.suspeitas and abs(t - self.suspeitas[-1][1]) > PORTAO_MIN:
+            self.suspeitas = []
+        self.suspeitas.append((agora, t))
+        nominal = median(self.intervalos) if len(self.intervalos) >= 5 else INTERVALO
+        inicio = self.suspeitas[0][0]
+        duracao = (agora - inicio).total_seconds() if agora is not None and inicio is not None else 0.0
+        if len(self.suspeitas) >= CONFIRMA_SALTO and duracao >= 1.8 * nominal:
+            self.aviso_rejeicao = (f"salto confirmado por {len(self.suspeitas)} medidas em {duracao:.0f} s: "
+                                   f"o gêmeo se ressincronizou em {t:.1f} °C")
+            self.aviso_rej_ate = self.relogio.k + 3
+            self.suspeitas = []
+            self.calor = self.solo = None                 # o passo() recomeça o filtro desta medida
+            self.ressincronizacoes += 1
+            log(self.aviso_rejeicao)
+            return None
+        return f"ar a {t:.1f} °C, o modelo esperava {esperado:.1f} ± {desvio:.2f} °C"
 
     def _predizer(self, antes, luz, fase, v, q):
         """Predição do Kalman pelo modelo: calor (balanço de energia) e solo (balanço de água)."""
@@ -497,6 +560,8 @@ class Gemeo:
             avisos.append(f"invariante de projeto violado: ar a {z['temperature']:.1f} °C, acima de {INVARIANTE_TMAX:g} °C")
         if self.aviso_comando and self.relogio.k <= self.aviso_ate:
             avisos.append(self.aviso_comando)
+        if self.aviso_rejeicao and self.relogio.k <= self.aviso_rej_ate:
+            avisos.append(self.aviso_rejeicao)
         self.anomalia = seguro("; ".join(avisos).replace(";", " +")) if avisos else "nenhuma"
 
     def _decidir(self, t, m, v, reles, caixa, traj):
