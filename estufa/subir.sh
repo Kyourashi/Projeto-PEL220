@@ -24,6 +24,11 @@ done
 
 echo "== 0/5 Senhas (broker, gêmeo, painel) no fiware/.env (fora do git; as que existem não mudam)"
 $PY ../estufa/seguranca/criar_env.py
+# No Compose, uma variável exportada no terminal vence o .env (e até o --env-file). Uma senha velha
+# exportada subiria a pilha com ela, e os testes, que leem o .env, quebrariam. Aqui o .env manda.
+for nome in $(grep -oE '^[A-Z_][A-Z0-9_]*=' .env | tr -d '='); do
+  if [ -n "${!nome+x}" ]; then echo "   aviso: $nome estava no terminal; vale a do fiware/.env"; unset "$nome"; fi
+done
 
 echo "== 1/5 Parando a ESP32 e o gravador do clima (voltam depois do cadastro)"
 docker compose stop esp32-estufa gravador-clima

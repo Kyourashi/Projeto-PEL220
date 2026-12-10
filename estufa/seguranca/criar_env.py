@@ -21,6 +21,7 @@ SENHAS = {
     "GEMEO_TOKEN": "o gêmeo só aceita /notify e /reiniciar com este token (o Orion o manda pela subscrição)",
     "MYSQL_SENHA_GRAFANA": "o usuário só de leitura do MySQL (grafana_leitor) que o painel usa",
     "GRAFANA_SENHA_ADMIN": "o admin do painel da estufa (http://localhost:3002/login)",
+    "ESTUFA_SENHA_CONTROLE": "o seletor de modo e as falhas da estufa 3D, quando PUBLICAR_EM a abre para a rede",
 }
 
 texto = ENV.read_text(encoding="utf-8") if ENV.exists() else (

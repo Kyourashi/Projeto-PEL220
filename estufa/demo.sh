@@ -39,9 +39,11 @@ fi
 # a pilha em dia (só recria o que mudou): a ESP32 com o controle, o gêmeo e a página
 docker compose up -d --build esp32-estufa gemeo estufa-3d >/dev/null 2>&1 || docker compose up -d --build esp32-estufa gemeo estufa-3d
 
+SENHA=$(grep -E '^ESTUFA_SENHA_CONTROLE=' .env 2>/dev/null | cut -d= -f2- | tr -d '\r')   # só vale com PUBLICAR_EM
 CORPO="{\"modo\": \"$MODO\"${FATOR:+, \"fator\": $FATOR}}"
 for tentativa in 1 2 3 4 5 6 7 8 9 10; do        # o estufa-3d pode estar subindo
-  RESPOSTA=$(curl -s -X POST localhost:3003/api/modo -H 'Content-Type: application/json' -d "$CORPO" -w '\n%{http_code}' || true)
+  RESPOSTA=$(curl -s -X POST localhost:3003/api/modo -H 'Content-Type: application/json' -H "X-Controle-Senha: $SENHA" \
+    -d "$CORPO" -w '\n%{http_code}' || true)
   [ "$(echo "$RESPOSTA" | tail -n 1)" = 200 ] && break
   sleep 2
 done

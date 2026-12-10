@@ -30,12 +30,16 @@
    ORION (http://orion:1026)  FIWARE_SERVICE (estufa)  FIWARE_SERVICEPATH (/)
    PORTA (3003)  ESP32_CONTROLE (http://esp32-estufa:8081)  GEMEO (http://gemeo:3004)
    GEMEO_TOKEN: o segredo que o gêmeo exige no POST /reiniciar (fiware/.env)
+   CONTROLE_SENHA (ESTUFA_SENHA_CONTROLE do fiware/.env) e PUBLICAR_EM: ver abaixo
 
- Segurança (risco R9, docs/modelo-ameacas.md): o seletor de modo e as falhas mudam a simulação, sem
- login. Por isso o Compose publica a 3003 só em 127.0.0.1 (PUBLICAR_EM abre para a rede, na demonstração).
+ Segurança (risco R9, docs/modelo-ameacas.md): o seletor de modo e as falhas mudam a simulação.
+ Por padrão a 3003 só atende este computador (127.0.0.1) e os POST não pedem senha. Com PUBLICAR_EM
+ (a página aberta para a rede, na demonstração), os POST /api/modo e /api/falha passam a exigir o
+ cabeçalho X-Controle-Senha: a página pede a senha uma vez; os scripts a leem do fiware/.env.
 ============================================================================
 """
 
+import hmac
 import json
 import os
 import pathlib
@@ -54,6 +58,9 @@ PORTA = int(os.getenv("PORTA", "3003"))
 ESP32_CONTROLE = os.getenv("ESP32_CONTROLE", "http://esp32-estufa:8081")   # só a ESP32 simulada tem
 GEMEO = os.getenv("GEMEO", "http://gemeo:3004")
 GEMEO_TOKEN = os.getenv("GEMEO_TOKEN", "")
+CONTROLE_SENHA = os.getenv("CONTROLE_SENHA", "")
+# aberta para a rede (PUBLICAR_EM diferente de 127.0.0.1): o controle exige a senha
+EXIGE_SENHA = os.getenv("PUBLICAR_EM", "").strip() not in ("", "127.0.0.1", "localhost")
 # O seletor de modo: o que cada modo pede à ESP32 simulada (aceleração, estado de partida e atraso).
 # Com 6 min por medida, a boia põe 18 L por passo: a caixa precisa começar em 40 L para a proteção
 # (bomba bloqueada abaixo de 100 L) aparecer antes de a boia passar dos 100 L.
@@ -142,7 +149,7 @@ def saude():
                 for s in json.load(resposta):
                     n = s.get("notification", {})
                     subs.append({"descricao": s.get("description"), "status": s.get("status"),
-                                 "url": n.get("http", {}).get("url"), "enviadas": n.get("timesSent", 0),
+                                 "url": (n.get("http") or n.get("httpCustom") or {}).get("url"), "enviadas": n.get("timesSent", 0),
                                  "ultima": n.get("lastNotification"), "sucesso": n.get("lastSuccess"),
                                  "falha": n.get("lastFailure"), "falhas": n.get("failsCounter", 0)})
         except (OSError, ValueError):
@@ -196,7 +203,16 @@ class Pagina(SimpleHTTPRequestHandler):
             self.path = "/diagrama.html"
         super().do_GET()
 
+    def _autorizado(self):
+        if not EXIGE_SENHA:
+            return True
+        dada = self.headers.get("X-Controle-Senha", "")
+        return bool(CONTROLE_SENHA) and hmac.compare_digest(dada.encode(), CONTROLE_SENHA.encode())
+
     def do_POST(self):
+        if not self._autorizado():          # "senha": a página entende que deve pedir a senha
+            return self._json(401, {"erro": "a página está aberta para a rede: o controle pede a senha "
+                                            "(ESTUFA_SENHA_CONTROLE do fiware/.env)", "senha": True})
         if self.path.split("?")[0] == "/api/falha":
             try:
                 corpo = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
@@ -251,5 +267,7 @@ class Pagina(SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     print(f"[estufa-3d] página em :{PORTA} · Orion {ORION} (tenant {TENANT['fiware-service']}) · "
-          f"controle da simulação em {ESP32_CONTROLE}", flush=True)
+          f"controle da simulação em {ESP32_CONTROLE} · "
+          f"{'controle COM senha (aberta para a rede)' if EXIGE_SENHA else 'controle sem senha (só este computador)'}",
+          flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORTA), Pagina).serve_forever()

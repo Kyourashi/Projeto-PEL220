@@ -367,6 +367,7 @@ class Gemeo:
         self.decisao, self.n_decisoes, self.ultimo_comando = "nenhuma ainda", 0, {}
         self.saida = {}
         self.ultima_medida = None
+        self.limites_invalidos = []              # limites do Orion que não são número (ler_contexto)
         self.amostras = 0
         self.ultimo_instante, self.intervalos = None, []
         self.descartadas = self.perdidas = self.ressincronizacoes = 0
@@ -691,21 +692,31 @@ def comandar(comando, motivo):
 
 def ler_contexto(gemeo):
     """Limites da estufa, temperatura real lá fora e valores nominais da ESP32, do próprio Orion."""
+    # O Orion aceita qualquer valor num atributo (Aula 10, armadilha "regra sem validação"): um limite em
+    # texto não pode parar o gêmeo. O que não é número fica de fora, o anterior continua valendo e o gêmeo acusa.
+    invalidos = []
     status, estufa = orion("GET", f"/v2/entities/{ESTUFA_ID}?options=keyValues")
-    if status == 200:
+    if status == 200 and isinstance(estufa, dict):
         for chave in LIMITES:
             if chave in estufa:
-                gemeo.lim[chave] = float(estufa[chave])
+                valor = numero(estufa[chave])
+                if valor is None:
+                    invalidos.append(chave)
+                else:
+                    gemeo.lim[chave] = valor
     status, clima = orion("GET", f"/v2/entities/{CLIMA_ID}?options=keyValues")
-    if status == 200 and clima.get("temperature") is not None:
-        gemeo.media_fora = float(clima["temperature"])
+    if status == 200 and isinstance(clima, dict) and numero(clima.get("temperature")) is not None:
+        gemeo.media_fora = numero(clima["temperature"])
     status, no = orion("GET", f"/v2/entities/{NO_ID}?options=keyValues")
-    if status == 200:
-        gemeo.capacidade = float(no.get("tankCapacity") or gemeo.capacidade)
+    if status == 200 and isinstance(no, dict):
+        gemeo.capacidade = numero(no.get("tankCapacity")) or gemeo.capacidade
         for a, atributo in (("fan", "fanRatedPower"), ("pump", "pumpRatedPower"),
                             ("lamp", "lampRatedPower"), ("mist", "mistRatedPower")):
-            if no.get(atributo) is not None:
-                gemeo.potencias[a] = float(no[atributo])
+            if numero(no.get(atributo)) is not None:
+                gemeo.potencias[a] = numero(no[atributo])
+    if invalidos != gemeo.limites_invalidos:
+        log("limites que não são número (fica o anterior):", invalidos or "nenhum")
+    gemeo.limites_invalidos = invalidos
 
 
 def garantir_subscricao():
@@ -788,6 +799,7 @@ class Servico(BaseHTTPRequestHandler):
         if url.path == "/estado":
             with TRAVA:
                 return self._json(200, {"id": GEMEO_ID, "medida": GEMEO.ultima_medida, "limites": GEMEO.lim,
+                                        "limites_invalidos": GEMEO.limites_invalidos,
                                         "media_fora": GEMEO.media_fora, **GEMEO.saida})
         if url.path == "/e-se":
             q = {k: v[0] for k, v in parse_qs(url.query).items()}
@@ -832,6 +844,8 @@ def manter_contexto():
             garantir_subscricao()
         except OSError as erro:
             log("Orion indisponível:", erro)
+        except Exception as erro:                          # nada de errado no Orion pode matar esta linha
+            log("contexto ignorado nesta volta:", repr(erro))
         time.sleep(60)
 
 

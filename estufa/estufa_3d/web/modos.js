@@ -93,15 +93,33 @@
     a.classList.toggle('erro', aviso.startsWith('Erro'));
   }
 
+  // Com a página aberta para a rede (PUBLICAR_EM), o servidor pede a senha de controle: 401 com "senha".
+  // Ela é pedida uma vez e fica só nesta aba (sessionStorage).
+  async function postar(url, corpo) {
+    for (let tentativa = 0; tentativa < 2; tentativa++) {
+      const senha = sessionStorage.getItem('estufaSenhaControle') || '';
+      const r = await fetch(url, { method: 'POST',
+                                   headers: { 'Content-Type': 'application/json', 'X-Controle-Senha': senha },
+                                   body: JSON.stringify(corpo) });
+      const resposta = await r.json();
+      if (r.status === 401 && resposta.senha && tentativa === 0) {
+        const digitada = window.prompt('Senha de controle da estufa (ESTUFA_SENHA_CONTROLE no fiware/.env):');
+        if (!digitada) return { r, corpo: resposta };
+        sessionStorage.setItem('estufaSenhaControle', digitada);
+        continue;
+      }
+      if (r.status === 401) sessionStorage.removeItem('estufaSenhaControle');
+      return { r, corpo: resposta };
+    }
+  }
+
   async function trocar(modo) {
     if (ocupado) return;
     ocupado = true;
     aviso = `Trocando para ${NOME[modo]}…`;
     desenhar();
     try {
-      const r = await fetch('api/modo', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                          body: JSON.stringify({ modo }) });
-      const corpo = await r.json();
+      const { r, corpo } = await postar('api/modo', { modo });
       if (!r.ok) throw new Error(corpo.erro || `HTTP ${r.status}`);
       atual = modo;
       aviso = modo === 'tudo' ? 'Tudo narrado: a introdução começou na faixa do alto; a ESP32 liga em 20 s.'
@@ -117,9 +135,7 @@
   async function falhar(carga) {
     const ativa = !falhas.includes(carga);
     try {
-      const r = await fetch('api/falha', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                           body: JSON.stringify({ acionador: carga, ativa }) });
-      const corpo = await r.json();
+      const { r, corpo } = await postar('api/falha', { acionador: carga, ativa });
       if (!r.ok) throw new Error(corpo.erro || `HTTP ${r.status}`);
       falhas = corpo.falhas || [];
       const nome = CARGAS.find(([id]) => id === carga)[1];

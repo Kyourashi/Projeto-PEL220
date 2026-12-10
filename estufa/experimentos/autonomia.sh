@@ -17,7 +17,8 @@ mkdir -p "$(dirname "$SAIDA")"
 ORION="http://localhost:1026/v2/entities/urn:ngsi-ld:Device:ESP32-001/attrs/TimeInstant/value"
 TENANT=(-H "fiware-service: estufa" -H "fiware-servicepath: /")
 
-curl -s -X POST localhost:3003/api/modo -H 'Content-Type: application/json' \
+SENHA=$(grep -E '^ESTUFA_SENHA_CONTROLE=' fiware/.env 2>/dev/null | cut -d= -f2- | tr -d '\r')   # só vale com PUBLICAR_EM
+curl -s -X POST localhost:3003/api/modo -H 'Content-Type: application/json' -H "X-Controle-Senha: $SENHA" \
   -d "{\"modo\":\"demo\",\"fator\":$FATOR}" > /dev/null
 sleep 10
 
@@ -45,7 +46,8 @@ else
   religou="NÃO reconectou em 20 s"
 fi
 
-curl -s -X POST localhost:3003/api/modo -H 'Content-Type: application/json' -d '{"modo":"normal"}' > /dev/null
+curl -s -X POST localhost:3003/api/modo -H 'Content-Type: application/json' -H "X-Controle-Senha: $SENHA" \
+  -d '{"modo":"normal"}' > /dev/null
 
 {
   echo "E6 · autonomia sem o broker ($(date -u +%F))"

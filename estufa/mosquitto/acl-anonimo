@@ -7,3 +7,6 @@ topic readwrite /json/ccm130/#
 topic readwrite /ccm130/#
 # as subscrições MQTT da Aula 7: o Orion publica sem senha e o MQTTX assina pel220/#
 topic readwrite pel220/#
+
+# O healthcheck do Compose lê o uptime do broker (só ele, só leitura): nenhum dado da estufa
+topic read $SYS/broker/uptime

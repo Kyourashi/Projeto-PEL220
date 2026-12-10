@@ -33,9 +33,18 @@ DO_ARTIGO = SAIDA.parents[1] / "falhas.json"
 GUARDA_S = 1.5
 
 
+def senha_controle():
+    """A senha de controle da estufa 3D (só exigida com PUBLICAR_EM), do fiware/.env."""
+    env = pathlib.Path(__file__).resolve().parents[2] / "fiware" / ".env"
+    for linha in (env.read_text(encoding="utf-8").splitlines() if env.exists() else []):
+        if linha.startswith("ESTUFA_SENHA_CONTROLE="):
+            return linha.split("=", 1)[1].strip()
+    return ""
+
+
 def post(caminho, corpo):
-    pedido = urllib.request.Request(ESTUFA_3D + caminho, data=json.dumps(corpo).encode(),
-                                    headers={"Content-Type": "application/json"}, method="POST")
+    pedido = urllib.request.Request(ESTUFA_3D + caminho, data=json.dumps(corpo).encode(), method="POST",
+                                    headers={"Content-Type": "application/json", "X-Controle-Senha": senha_controle()})
     with urllib.request.urlopen(pedido, timeout=10) as resposta:
         return json.loads(resposta.read())
 

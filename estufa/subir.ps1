@@ -42,7 +42,7 @@ try {
         "# Senhas da estufa (broker, gêmeo, painel): geradas pelo subir.ps1 (ou criar_env.py), FORA do git.`n" }
     $gerador = [Security.Cryptography.RandomNumberGenerator]::Create()
     foreach ($nome in 'MQTT_SENHA_IOTA', 'MQTT_SENHA_ESP32', 'MQTT_SENHA_MONITOR', 'MQTT_SENHA_TESTE',
-                      'GEMEO_TOKEN', 'MYSQL_SENHA_GRAFANA', 'GRAFANA_SENHA_ADMIN') {
+                      'GEMEO_TOKEN', 'MYSQL_SENHA_GRAFANA', 'GRAFANA_SENHA_ADMIN', 'ESTUFA_SENHA_CONTROLE') {
         if ($texto -notmatch "(?m)^$nome=") {
             $bytes = New-Object byte[] 18; $gerador.GetBytes($bytes)
             $senha = [Convert]::ToBase64String($bytes).Replace('+', '-').Replace('/', '_')
@@ -51,6 +51,13 @@ try {
         }
     }
     [IO.File]::WriteAllText($envArq, $texto, (New-Object Text.UTF8Encoding $false))
+    # No Compose, uma variável do terminal vence o .env: aqui o .env manda (senão os testes quebram)
+    foreach ($linha in ($texto -split "`n")) {
+        if ($linha -match '^([A-Z_][A-Z0-9_]*)=') {
+            $nome = $Matches[1]
+            if (Test-Path "env:$nome") { Write-Host "   aviso: $nome estava no terminal; vale a do fiware\.env"; Remove-Item "env:$nome" }
+        }
+    }
 
     Write-Host '== 1/5 Parando a ESP32 e o gravador do clima (voltam depois do cadastro)'
     Rodar 'parar a ESP32' { docker compose stop esp32-estufa gravador-clima }

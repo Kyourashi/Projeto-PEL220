@@ -1,0 +1,7 @@
+Convergência do gêmeo: estimativa publicada × medida recebida (tempo normal, 10/12/2026)
+  temperatura      n = 23713   REQM = 0.083 °C   viés = +0.001   mediana = 0.030   p95 = 0.120   máx = 1.930
+  umidade do solo  n = 23714   REQM = 0.118 %   viés = -0.002   mediana = 0.020   p95 = 0.060   máx = 4.660
+
+Previsão de 1 h da temperatura (persistencia.py, mesmo histórico):
+gêmeo         n = 18764   erro médio = 0.21 °C   mediana = 0.14   p95 = 0.54   máx = 9.59
+persistência  n = 19128   erro médio = 1.04 °C   mediana = 1.00   p95 = 2.50   máx = 7.20

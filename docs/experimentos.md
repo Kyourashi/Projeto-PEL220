@@ -156,6 +156,10 @@ py estufa/experimentos/persistencia.py
 | gêmeo, painel e estufa 3D pela rede | abertos (`0.0.0.0`) | só `127.0.0.1` |
 | total | 2 de 8 | **28 de 28** |
 
+### Convergência (Aula 10)
+
+`py estufa/experimentos/convergencia.py` compara cada estimativa publicada pelo gêmeo com a medida que ele acabou de receber, no histórico do MySQL. Em 10/12/2026: REQM de 0,083 °C na temperatura e 0,118 % na umidade do solo, com cerca de 23.700 pares e viés perto de zero ([`convergencia-2026-12-10.txt`](../estufa/experimentos/resultados/convergencia-2026-12-10.txt)). A tabela da norma está em [`gemeo-digital.md`](gemeo-digital.md#a--pela-norma-isoiec-301732023-311).
+
 ## E5 · Falha forçada nos acionadores (RF5)
 
 **Método.** Com o tempo a 20x (um dia em 60 s), o script roda três fases de 180 s (3 dias simulados cada):

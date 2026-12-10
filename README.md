@@ -197,9 +197,9 @@ O que o `subir.sh` sobe (a estufa). "Local" = só `127.0.0.1`: outra máquina da
 | Painel da estufa (Grafana) | 3002 (visitante só lê; admin com a `GRAFANA_SENHA_ADMIN` do `fiware/.env`) | local* |
 | Estufa em 3D | 3003 | local* |
 | Gêmeo digital | 3004 (os `POST` exigem o `GEMEO_TOKEN`) | local |
-| Clima externo | 3010 | a rede |
+| Clima externo | 3010 | local |
 
-\* Para mostrar a outro aparelho numa demonstração: `PUBLICAR_EM=0.0.0.0 bash estufa/subir.sh`.
+\* Para mostrar a outro aparelho numa demonstração: `PUBLICAR_EM=0.0.0.0 bash estufa/subir.sh`. Aberta assim, a estufa 3D pede a `ESTUFA_SENHA_CONTROLE` do `fiware/.env` para trocar o modo ou travar uma carga.
 
 Da Base do professor, fora da estufa (sobem só à mão, nas Aulas 6 a 8): Grafana 3000, Grafana pronto 3001, Controlador 5001 e Controlador pronto 5002.
 

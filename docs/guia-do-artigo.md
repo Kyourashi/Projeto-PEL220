@@ -17,7 +17,7 @@ Prazo: **48 h antes da apresentação**, que é no último encontro (15 min de f
 Também falta:
 - **O modelo LaTeX:** o `main.tex` da PEL 220 e o `tcc.cls`, que estão no material da Aula 9 (`aula09-artigo-apresentacao/artigo-modelo/`). Ainda não estão no repositório.
 - **Os PDFs de Alves et al. (2023) e Tancredi et al. (2025):** entram na tabela de trabalhos relacionados, mas não estão no `PEL220_referencias.zip`. Os dados deles vêm da revisão de Aghaabbasi e Ganjouei (2026); baixe os PDFs e confira as linhas deles (seção 4, II).
-- **A escala de maturidade:** o [`gemeo-digital.md`](gemeo-digital.md) usa a de Ristvej et al. (2026), que está no zip. Se o professor exigir a dele (`aula09-gemeo-digital/maturidade.md`), troque os níveis e mantenha as evidências.
+- **A escala de maturidade:** a Aula 10 confirmou a de Ristvej et al. (2026), a mesma do [`gemeo-digital.md`](gemeo-digital.md), que agora segue os critérios de cada nível dados na aula.
 - **Os PDFs das referências** ficam fora do repositório (direitos autorais). Use o `PEL220_referencias.zip` do grupo, no Drive.
 
 ## 2. Regras do modelo (Aula 9)
@@ -134,7 +134,7 @@ Fonte: [`gemeo-digital.md`](gemeo-digital.md).
 - **Sincronização:** dois filtros de Kalman de 2 estados, um por medida, a cada 6 min simulados. São 5,5 amostras por tempo de subida (τ = 15 min), dentro das 4 a 10 da regra da Aula 2.
 - **Classificação (Kritzinger):** é um **gêmeo**, porque os dois sentidos são automáticos (subscrição de ida, `PATCH` de comando de volta). Com `GEMEO_COMANDA=0`, vira sombra, o que permite comparar os dois.
 - **Validação com dados não usados no ajuste:** 0,22 °C × 1,02 °C da persistência (tabela no `gemeo-digital.md`).
-- **Maturidade com evidência por nível:** a tabela do `gemeo-digital.md`, na escala de Ristvej et al. (2026). O resultado é o **nível 4 (preditivo), com parte do 5 (otimização)**.
+- **Maturidade com evidência por nível:** a tabela do `gemeo-digital.md`, na escala de Ristvej et al. (2026). Pelo critério da Aula 10, o resultado é o **nível 4 (preditivo), com o 6 (autônomo) em parte**: o 5 não conta, porque o `/e-se` não tem objetivo nem recomendação. A mesma seção traz a tabela da norma (convergência: REQM de 0,083 °C), as três perguntas do canvas, o que o gêmeo não percebe e as seis armadilhas da aula.
 - **Limitação:** o modelo do gêmeo tem a mesma estrutura da física simulada, então a validação é favorável.
 
 ### VI · Avaliação experimental (1,5 pág.) — critério 6

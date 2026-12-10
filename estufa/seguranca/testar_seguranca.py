@@ -377,10 +377,15 @@ registrar("A18", "visitante anônimo lê os usuários do MySQL pelo painel", "re
 st, erro = sql_no_painel("SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = 'estufa'")
 registrar("C6", "o painel continua lendo o banco estufa", "a consulta responde", erro or f"status {st}",
           st == 200 and not erro)
+# C7 antes do A19: o Grafana trava o login depois de 5 senhas erradas em 5 min (proteção contra força bruta,
+# que é uma defesa). Cada rodada do teste gasta uma tentativa errada (A19); muitas rodadas seguidas, ou senhas
+# erradas digitadas à mão, travam também a senha certa por alguns minutos.
+st, _ = http("GET", f"{GRAFANA}/api/user", usuario=f"admin:{SENHA_ADMIN}")
+registrar("C7", "o admin entra com a senha do fiware/.env", "200",
+          st if st != 401 else "401 (se a senha do .env está certa: o Grafana travou o admin depois de 5 senhas "
+                                "erradas em 5 min; espere 5 min e rode de novo)", st == 200)
 st, _ = http("GET", f"{GRAFANA}/api/user", usuario="admin:admin")
 registrar("A19", "entrar no painel como admin/admin", "401", st, st == 401)
-st, _ = http("GET", f"{GRAFANA}/api/user", usuario=f"admin:{SENHA_ADMIN}")
-registrar("C7", "o admin entra com a senha do fiware/.env", "200", st, st == 200)
 
 if os.getenv("RESUMO", "1") == "1":                   # o testar.sh soma com os testes das portas
     print(f"\n{sum(resultados)} de {len(resultados)} testes passaram", flush=True)

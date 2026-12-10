@@ -33,6 +33,9 @@ services:
     # O "!override" troca a lista da Base em vez de somar a ela. Teste: bash estufa/seguranca/testar.sh
     ports: !override
       - "127.0.0.1:1026:1026"
+    # A Base roda o Orion em DEBUG, que grava no log cada notificação com os cabeçalhos: o token do
+    # gêmeo (X-Gemeo-Token) apareceria em texto puro em "docker logs fiware-orion". WARN só registra problemas.
+    command: -dbURI mongodb://mongo-db -logLevel WARN
 
   # As outras portas sem login da Base: o mesmo tratamento (só este computador)
   mongo-db:
@@ -86,8 +89,8 @@ services:
       - mqtt-tls:/tls
 
   mosquitto:
-    healthcheck:            # o broker atende? (publica no tópico livre do anônimo, na 1883)
-      test: ["CMD", "mosquitto_pub", "-h", "localhost", "-p", "1883", "-t", "pel220/saude", "-m", "ok"]
+    healthcheck:            # o broker atende? Lê o próprio uptime ($SYS), sem publicar nada em tópico de ninguém
+      test: ["CMD", "mosquitto_sub", "-h", "localhost", "-p", "1883", "-t", "$$SYS/broker/uptime", "-C", "1", "-W", "5"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -178,6 +181,18 @@ services:
       timeout: 5s
       retries: 3
 
+  # --- O provedor de clima da Base: também só neste computador ------------------------
+  clima-externo:
+    # O gravador-clima o lê pela rede do Docker; de fora, ninguém precisa dele.
+    # (A Dockerfile dele é da Base, ./clima, e fica como o professor a deixou: python:3.12-slim.)
+    ports: !override
+      - "127.0.0.1:3010:3010"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:3010/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
   # --- O clima externo no histórico (tenant estufa) ---------------------------------
   gravador-clima:
     # A cada 15 min, lê o clima-externo da Base e grava a WeatherObserved:FEI no Orion.
@@ -222,6 +237,8 @@ services:
       - ESP32_CONTROLE=http://esp32-estufa:8081   # o seletor de modo das páginas (só a ESP32 simulada tem)
       - GEMEO=http://gemeo:3004                   # ...que também recomeça o gêmeo do zero
       - GEMEO_TOKEN=${GEMEO_TOKEN:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}
+      - PUBLICAR_EM=${PUBLICAR_EM:-}             # aberta para a rede: o seletor e as falhas pedem a senha abaixo
+      - CONTROLE_SENHA=${ESTUFA_SENHA_CONTROLE:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:3003/', timeout=2)"]
       interval: 10s
