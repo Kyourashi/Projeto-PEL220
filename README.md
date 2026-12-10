@@ -15,7 +15,7 @@ python3 estufa/seguranca/criar_env.py    # só na 1ª vez: as senhas no fiware/.
 docker compose up -d
 ```
 
-(No Windows, o Python costuma ser `py` ou `python`.) O primeiro passo existe porque as senhas não ficam no repositório ([risco R3](docs/modelo-ameacas.md)): cada instalação gera as suas, e sem elas o Compose se recusa a subir. O `docker-compose.yml` da raiz junta a Base do professor (`fiware/docker-compose.yml`, intacta) e a estufa (`fiware/docker-compose.override.yml`), e o próprio Compose cuida da ordem: o serviço `configurar` cadastra a estufa, a ESP32 e as subscrições **antes** de a ESP32 publicar (senão o IoT Agent criaria a entidade crua `Thing:estufa001`, Aula 8). Os serviços só das aulas (`esp32-simulada`, controladores, os dois Grafana da Base) ficam no perfil `base` e não sobem.
+(No Windows, o Python costuma ser `py` ou `python`.) **Sem o `fiware/.env`, o Compose não sobe:** ele para com `required variable ... is missing a value: falta o fiware/.env`, e a própria mensagem diz o que rodar. O primeiro passo existe porque as senhas não ficam no repositório ([risco R3](docs/modelo-ameacas.md)): cada instalação gera as suas, e sem elas o Compose se recusa a subir. O `docker-compose.yml` da raiz junta a Base do professor (`fiware/docker-compose.yml`, intacta) e a estufa (`fiware/docker-compose.override.yml`), e o próprio Compose cuida da ordem: o serviço `configurar` cadastra a estufa, a ESP32 e as subscrições **antes** de a ESP32 publicar (senão o IoT Agent criaria a entidade crua `Thing:estufa001`, Aula 8). Os serviços só das aulas (`esp32-simulada`, controladores, os dois Grafana da Base) ficam no perfil `base` e não sobem.
 
 **Ou, num comando só:** `bash estufa/subir.sh` (Linux, macOS, Codespace ou Git Bash) faz os dois passos e mostra uma conferência no fim. No Windows só com o Docker Desktop, sem Git nem Python: dois cliques em `estufa\subir.bat`.
 
@@ -139,7 +139,7 @@ Todos os comandos partem da pasta `fiware/`:
 cd fiware
 ```
 
-Suba **uma etapa por vez**. Não use `docker compose up -d` sem nomes, porque a ESP32 subiria antes do provisionamento.
+Esta seção é para acompanhar as Aulas 6 a 8, **uma etapa por vez**, chamando cada serviço pelo nome. Para a estufa inteira, use o `docker compose up -d` da raiz ([topo deste README](#subir-tudo-docker-compose-up)), que já põe tudo na ordem. Os serviços só das aulas (`esp32-simulada`, `controlador`, `controlador-pronto` e os Grafana das portas 3000 e 3001) estão no perfil `base`: um `up` sem nomes não os sobe, e chamados pelo nome eles sobem normalmente.
 
 | Etapa | Comando | O que entra |
 |---|---|---|

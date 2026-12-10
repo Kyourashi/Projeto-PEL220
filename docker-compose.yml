@@ -16,4 +16,6 @@ include:
   - path:
       - fiware/docker-compose.yml
       - fiware/docker-compose.override.yml
-    env_file: fiware/.env
+    # As senhas vêm do fiware/.env, que o include lê sozinho (é o .env da pasta incluída). Sem um
+    # env_file explícito, a falta dele não vira "file not found": cada senha que falta para o Compose
+    # com a mensagem "falta o fiware/.env - rode ...", e o "docker compose down" funciona sem ele.
