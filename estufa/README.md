@@ -192,6 +192,8 @@ Com as constantes do curso, o ventilador só tira ~60 % do calor que sobra (a ra
 git pull && bash estufa/subir.sh
 ```
 
+Ou, só com o Compose: `python3 estufa/seguranca/criar_env.py` (na 1ª vez) e `docker compose up -d`, da raiz. O `docker-compose.yml` da raiz inclui os dois de `fiware/`, e o serviço `configurar` faz o cadastro antes da ESP32.
+
 O script faz os passos abaixo na ordem, para no primeiro erro e, no fim, mostra os contêineres, a última medida e o link do painel. Pode rodar sempre: com a pilha no ar, parada, ou depois que o Codespace desligou. Também serve para atualizar quem tinha a versão anterior.
 
 **Num Windows só com o Docker Desktop** (sem Git, bash nem Python, como num PC de laboratório):
@@ -199,7 +201,7 @@ O script faz os passos abaixo na ordem, para no primeiro erro e, no fim, mostra 
 2. Baixe o projeto em https://github.com/Kyourashi/Projeto-PEL220 → botão verde **Code** → **Download ZIP**, e extraia.
 3. Dê dois cliques em `estufa\subir.bat`.
 
-O `subir.bat` chama o `estufa/subir.ps1`, que faz o mesmo que o `subir.sh`. Se o PC não tiver Python, o `configurar.py` roda num contêiner `python:3.12.16-alpine`, que fala com a Base por `host.docker.internal`. No fim, a estufa em 3D abre no navegador. Na primeira vez, o Docker baixa as imagens, o que leva alguns minutos.
+O `subir.bat` chama o `estufa/subir.ps1`, que faz o mesmo que o `subir.sh`. Se o PC não tiver Python, o `configurar.py` roda num contêiner `python:3.12.16-alpine`, que fala com a Base pela rede do Docker (o Orion e o IoT Agent só atendem o `127.0.0.1` do computador). No fim, a estufa em 3D abre no navegador. Na primeira vez, o Docker baixa as imagens, o que leva alguns minutos.
 
 **Passo a passo** (o que o script faz):
 
@@ -747,7 +749,7 @@ Além do broker:
 - **Portas sem login só neste computador.** O Orion (1026), o IoT Agent (4041), o MongoDB, o MySQL e o Cygnus são publicados só no `127.0.0.1`. Scripts, Postman e `configurar.py` continuam funcionando aqui, e outra máquina da rede não chega neles. O painel (3002), a estufa 3D (3003) e o gêmeo (3004) também: o gêmeo exige o `GEMEO_TOKEN` nos `POST`, e o painel lê o MySQL com um usuário que só faz `SELECT`. Para mostrar o painel e a estufa 3D em outro aparelho: `PUBLICAR_EM=0.0.0.0 bash estufa/subir.sh`.
 - **O gêmeo rejeita a medida impossível.** É o caso de uma medida fora da física, ou de um salto que o modelo não explica (mais de 6 desvios e mais de 3 °C num passo de 6 min). Ela não entra no filtro nem nas decisões, e aparece em `rejectedMeasurements` e `lastRejectedMeasurement`. Um salto de verdade se repete e se mantém: depois de 3 medidas coerentes, o gêmeo se ressincroniza. Detalhes em [`docs/modelo-ameacas.md`](../docs/modelo-ameacas.md).
 
-**Rodar de novo não apaga os números do artigo.** Os resultados usados no artigo ficam em `estufa/experimentos/resultados/` (e numa cópia em `artigo/dados/experimentos/`). Toda rodada nova grava em `estufa/experimentos/resultados/novas/`, que fica fora do git, e o `latencia.sh` recusa um rótulo que já existe ali.
+**Rodar de novo não apaga os números do artigo.** Os resultados usados no artigo ficam em `estufa/experimentos/resultados/` (o `artigo/dados/LEIA-ME.md` diz de onde sai cada número). Toda rodada nova grava em `estufa/experimentos/resultados/novas/`, que fica fora do git, e o `latencia.sh` recusa um rótulo que já existe ali.
 
 | Comando | O que faz | Resultado em |
 |---|---|---|

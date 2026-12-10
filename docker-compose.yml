@@ -1,0 +1,19 @@
+# ==================================================================================
+#  PEL220 - Estufa agrícola inteligente: a pilha inteira com um "docker compose up".
+#
+#      python3 estufa/seguranca/criar_env.py     # 1ª vez: as senhas no fiware/.env (fora do git)
+#      docker compose up -d                       # da raiz do repositório
+#
+#  Este arquivo só junta os dois de fiware/: a Base do professor (docker-compose.yml, intacta)
+#  e a estufa (docker-compose.override.yml). O nome do projeto é "fiware", o mesmo de quem roda
+#  de dentro de fiware/: os contêineres, a rede e os volumes (o histórico) são os mesmos.
+#  O bash estufa/subir.sh faz o mesmo e ainda cria o .env e mostra a conferência no fim.
+#  Parar sem perder o histórico: docker compose stop
+# ==================================================================================
+name: fiware
+
+include:
+  - path:
+      - fiware/docker-compose.yml
+      - fiware/docker-compose.override.yml
+    env_file: fiware/.env

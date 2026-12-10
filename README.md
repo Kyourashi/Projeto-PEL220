@@ -4,26 +4,24 @@
 
 Plataforma FIWARE da disciplina (Orion, IoT Agent JSON, Mosquitto, Cygnus, MySQL, Grafana), baseada no material de apoio da Aula 6.
 
-## Subir tudo: um comando
+## Subir tudo: `docker compose up`
 
-**Precisa de:** Docker com o **Compose v2, versão 2.24 ou mais nova** (o `docker compose`, com espaço; o `docker-compose` antigo não serve, e o `!override` do `fiware/docker-compose.override.yml` pede a 2.24). No Windows e no Mac, o Docker Desktop já traz os dois. Confira com `docker compose version`. Deixe uns **8 GB livres**: as imagens somam cerca de 6 GB.
+**Precisa de:** Docker com o **Compose v2, versão 2.24 ou mais nova** (o `docker compose`, com espaço; o `docker-compose` antigo não serve: o `include` da raiz e o `!override` pedem a 2.24) e Python 3. No Windows e no Mac, o Docker Desktop já traz o Compose. Confira com `docker compose version`. Deixe uns **8 GB livres**: o Docker baixa cerca de 4 GB de imagens, que ocupam cerca de 6,5 GB no disco.
 
 Com o Docker aberto, da raiz do repositório:
 
 ```bash
-bash estufa/subir.sh          # Linux, macOS, Codespace ou Git Bash no Windows
+python3 estufa/seguranca/criar_env.py    # só na 1ª vez: as senhas no fiware/.env (fora do git)
+docker compose up -d
 ```
 
-No Windows só com o Docker Desktop, sem Git nem Python: dois cliques em `estufa\subir.bat`.
+(No Windows, o Python costuma ser `py` ou `python`.) O primeiro passo existe porque as senhas não ficam no repositório ([risco R3](docs/modelo-ameacas.md)): cada instalação gera as suas, e sem elas o Compose se recusa a subir. O `docker-compose.yml` da raiz junta a Base do professor (`fiware/docker-compose.yml`, intacta) e a estufa (`fiware/docker-compose.override.yml`), e o próprio Compose cuida da ordem: o serviço `configurar` cadastra a estufa, a ESP32 e as subscrições **antes** de a ESP32 publicar (senão o IoT Agent criaria a entidade crua `Thing:estufa001`, Aula 8). Os serviços só das aulas (`esp32-simulada`, controladores, os dois Grafana da Base) ficam no perfil `base` e não sobem.
 
-**A primeira subida demora:** o Docker baixa cerca de 6 GB de imagens (Cygnus, MySQL, MongoDB, Grafana, Orion…), o que leva de 10 a 30 minutos, conforme a internet. Nas próximas, com as imagens no disco, leva uns 3 minutos. Depois, abra o painel em http://localhost:3002, a estufa em 3D em http://localhost:3003 e o gêmeo em http://localhost:3004/estado. Para conferir as defesas: `bash estufa/seguranca/testar.sh` (28 de 28). Para parar sem perder o histórico: `cd fiware && docker compose stop`.
+**Ou, num comando só:** `bash estufa/subir.sh` (Linux, macOS, Codespace ou Git Bash) faz os dois passos e mostra uma conferência no fim. No Windows só com o Docker Desktop, sem Git nem Python: dois cliques em `estufa\subir.bat`.
 
-**Por que não só `docker compose up`.** O `subir.sh` é o `docker compose up` de cada serviço, na ordem certa, com três passos que um `up` sozinho não faz:
-1. cria o `fiware/.env` com senhas aleatórias para o broker. Elas ficam fora do git ([risco R3](docs/modelo-ameacas.md)), e sem elas o Compose se recusa a subir;
-2. cadastra a estufa, a ESP32 e as subscrições no Orion e no IoT Agent (`estufa/configurar.py`) **antes** de a ESP32 publicar. Se ela publicasse antes, o IoT Agent criaria uma entidade crua (`Thing:estufa001`, Aula 8);
-3. sobe só a estufa: a Base do professor (`fiware/docker-compose.yml`, intacta) tem outros serviços das aulas, como a `esp32-simulada` e o `controlador`, que não fazem parte do projeto.
+**A primeira subida demora** de 10 a 30 minutos, conforme a internet (o download das imagens). Nas próximas, com as imagens no disco, leva de 1 a 3 minutos. Depois, abra o painel em http://localhost:3002, a estufa em 3D em http://localhost:3003 e o gêmeo em http://localhost:3004/estado. Para conferir as defesas: `bash estufa/seguranca/testar.sh` (28 de 28). Para parar sem perder o histórico: `docker compose stop`.
 
-A sequência, se quiser rodar à mão (de `fiware/`): `docker compose up -d mosquitto`, `up -d --wait orion iot-agent cygnus`, `python3 ../estufa/configurar.py`, `up -d --build esp32-estufa gravador-clima gemeo grafana-estufa estufa-3d`. O passo a passo está em [`estufa/README.md`](estufa/README.md). Testado do zero, num clone limpo, em 9/12/2026: tudo subiu em 2 min 50 s, com 17 de 17 nas defesas (hoje são 28 casos) e 135 de 135 no modelo de dados.
+Testado do zero, num clone limpo, em 10/12/2026, seguindo só este README: `criar_env.py` e `docker compose up -d` subiram a pilha em 84 s (com as imagens já baixadas), os 12 serviços saudáveis, 28 de 28 nas defesas e 135 de 135 no modelo de dados. O passo a passo, serviço por serviço, está em [`estufa/README.md`](estufa/README.md).
 
 ## Como funciona (diagrama)
 

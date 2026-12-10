@@ -1,6 +1,6 @@
 # Guia para escrever o artigo
 
-Este guia reúne o que é preciso para escrever o artigo do projeto (6 a 8 páginas, modelo INOVA FEI): a pergunta, os números, as figuras e o documento de onde sai cada seção. Os números foram medidos em 7 de dezembro de 2026 e estão em [`experimentos.md`](experimentos.md). **Use os números exatamente como estão lá**: o artigo, os slides e o repositório precisam bater.
+Este guia reúne o que é preciso para escrever o artigo do projeto (6 a 8 páginas, modelo INOVA FEI): a pergunta, os números, as figuras e o documento de onde sai cada seção. Os números foram medidos de 7 a 10 de dezembro de 2026 (a segurança, 28 de 28, e a convergência em 10/12) e estão em [`experimentos.md`](experimentos.md); os arquivos, em `estufa/experimentos/resultados/`. **Use os números exatamente como estão lá**: o artigo, os slides e o repositório precisam bater.
 
 ## 1. O que falta entregar
 

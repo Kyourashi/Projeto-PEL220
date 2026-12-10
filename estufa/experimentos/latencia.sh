@@ -16,7 +16,10 @@ RAIZ="$(cd "$AQUI/../.." && pwd)"
 ENVF="$RAIZ/fiware/.env"
 command -v cygpath >/dev/null && ENVF="$(cygpath -w "$ENVF")"   # Git Bash: o docker.exe quer o caminho do Windows
 PROJ="${COMPOSE_PROJECT_NAME:-fiware}"   # o prefixo da rede e dos volumes do Compose (o nome da pasta fiware/)
-docker run --rm --name latencia --hostname latencia --network "${PROJ}_default" -e PYTHONUNBUFFERED=1 \
+# No Linux, o contêiner grava com o usuário de quem rodou (senão os arquivos saem com dono root).
+# No Windows e no macOS, o Docker Desktop já cuida disso.
+DONO=(); [ "$(uname -s)" = Linux ] && DONO=(--user "$(id -u):$(id -g)")
+docker run --rm "${DONO[@]}" --name latencia --hostname latencia --network "${PROJ}_default" -e PYTHONUNBUFFERED=1 \
   --env-file "$ENVF" \
   -v "$AQUI:/experimentos:ro" -v "$AQUI/resultados/novas:/resultados" -v "${PROJ}_mqtt-tls:/tls:ro" \
   --entrypoint python pel220/esp32-estufa:1.0 /experimentos/latencia.py "${1:-200}" "${2:-30}" "${3:-$(date +%Y%m%d-%H%M)}"

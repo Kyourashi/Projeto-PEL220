@@ -17,9 +17,53 @@
 #  Portas: as páginas (3002 painel, 3003 estufa 3D) saem só em 127.0.0.1. Para mostrar a outra
 #  máquina da rede, na demonstração: PUBLICAR_EM=0.0.0.0 bash estufa/subir.sh (risco R9).
 #  O gêmeo (3004) fica sempre em 127.0.0.1: o Orion fala com ele pela rede do Docker.
+#
+#  Ou, da raiz do repositório, de uma vez (o docker-compose.yml da raiz inclui este arquivo):
+#    python3 estufa/seguranca/criar_env.py && docker compose up -d
+#  O serviço "configurar" faz o cadastro antes da ESP32; os serviços só das aulas ficam
+#  no perfil "base" (sobem quando chamados pelo nome, ou com --profile base).
 # ==================================================================================
 
 services:
+  # --- Os serviços da Base que não são da estufa: só quando pedidos -------------------
+  # A Base (Aulas 6 a 8) tem a esp32-simulada, os controladores e dois Grafana. Com o perfil, um
+  # "docker compose up" não os sobe; "docker compose up -d controlador" (pelo nome) continua funcionando.
+  esp32-simulada:
+    profiles: ["base"]
+  grafana:
+    profiles: ["base"]
+  controlador:
+    profiles: ["base"]
+  controlador-pronto:
+    profiles: ["base"]
+  grafana-pronto:
+    profiles: ["base"]
+
+  # --- O cadastro da estufa, antes da ESP32 -----------------------------------------
+  configurar:
+    # Roda e sai: o estufa/configurar.py (a estufa no Orion, a ESP32 no IoT Agent e as subscrições do
+    # histórico) dentro de um contêiner, pela rede do Docker. Pode rodar quantas vezes for: não duplica nada.
+    image: python:3.12.16-alpine
+    container_name: configurar
+    restart: "no"
+    depends_on:
+      orion:
+        condition: service_healthy
+      iot-agent:
+        condition: service_healthy
+      cygnus:
+        condition: service_healthy
+    environment:
+      - ORION=http://orion:1026
+      - IOTA=http://iot-agent:4041
+      - CYGNUS_API=http://cygnus:5080
+      - PYTHONUTF8=1
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ..:/repo:ro          # só lê: modelo-dados/ e o próprio compose (confere os limites da ESP32)
+    working_dir: /repo
+    command: ["python", "estufa/configurar.py"]
+
   # --- Correção para o Codespace ----------------------------------------------------
   orion:
     # O Orion grava /tmp/contextBroker.pid e se recusa a subir se o arquivo sobrar de um
@@ -59,10 +103,13 @@ services:
         condition: service_healthy
     environment:
       - MYSQL_PWD=123                              # a senha de root da Base (o banco só aceita este computador)
-      - SENHA=${MYSQL_SENHA_GRAFANA:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}
+      - SENHA=${MYSQL_SENHA_GRAFANA:?falta o fiware/.env - rode bash estufa/subir.sh ou python3 estufa/seguranca/criar_env.py, da raiz}
     entrypoint: ["/bin/sh", "-c"]
     command:
+      # Num banco novo, o healthcheck do MySQL passa antes de ele aceitar conexão pela rede (a 1ª
+      # partida roda um servidor temporário, só no socket): espera até 2 min por uma conexão de verdade.
       - >-
+        for i in $$(seq 1 60); do mysql -h mysql-db -u root -e 'SELECT 1' >/dev/null 2>&1 && break; sleep 2; done;
         mysql -h mysql-db -u root -e "
         CREATE USER IF NOT EXISTS 'grafana_leitor'@'%' IDENTIFIED BY '$$SENHA';
         ALTER USER 'grafana_leitor'@'%' IDENTIFIED BY '$$SENHA';
@@ -106,10 +153,10 @@ services:
     ports:
       - "8883:8883"   # MQTT com TLS (a 1883 da Base continua, só para o anônimo)
     environment:
-      - MQTT_SENHA_IOTA=${MQTT_SENHA_IOTA:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}
-      - MQTT_SENHA_ESP32=${MQTT_SENHA_ESP32:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}
-      - MQTT_SENHA_MONITOR=${MQTT_SENHA_MONITOR:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}
-      - MQTT_SENHA_TESTE=${MQTT_SENHA_TESTE:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}
+      - MQTT_SENHA_IOTA=${MQTT_SENHA_IOTA:?falta o fiware/.env - rode bash estufa/subir.sh ou python3 estufa/seguranca/criar_env.py, da raiz}
+      - MQTT_SENHA_ESP32=${MQTT_SENHA_ESP32:?falta o fiware/.env - rode bash estufa/subir.sh ou python3 estufa/seguranca/criar_env.py, da raiz}
+      - MQTT_SENHA_MONITOR=${MQTT_SENHA_MONITOR:?falta o fiware/.env - rode bash estufa/subir.sh ou python3 estufa/seguranca/criar_env.py, da raiz}
+      - MQTT_SENHA_TESTE=${MQTT_SENHA_TESTE:?falta o fiware/.env - rode bash estufa/subir.sh ou python3 estufa/seguranca/criar_env.py, da raiz}
     volumes:
       - ../estufa/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - ../estufa/mosquitto/acl:/mosquitto/config/acl:ro
@@ -126,7 +173,7 @@ services:
       - IOTA_MQTT_CA=/tls/ca.crt                   # só aceita o broker assinado pela CA do laboratório
       - IOTA_MQTT_REJECT_UNAUTHORIZED=true
       - IOTA_MQTT_USERNAME=iotagent                # usuário do broker (estufa/mosquitto/acl)
-      - IOTA_MQTT_PASSWORD=${MQTT_SENHA_IOTA:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}
+      - IOTA_MQTT_PASSWORD=${MQTT_SENHA_IOTA:?falta o fiware/.env - rode bash estufa/subir.sh ou python3 estufa/seguranca/criar_env.py, da raiz}
     volumes:
       - mqtt-tls:/tls:ro
 
@@ -138,7 +185,10 @@ services:
     image: pel220/esp32-estufa:1.0
     container_name: esp32-estufa
     depends_on:
-      - mosquitto
+      mosquitto:
+        condition: service_healthy
+      configurar:           # cadastrada antes de publicar (senão o IoT Agent cria a Thing:estufa001, Aula 8)
+        condition: service_completed_successfully
     environment:
       - DEVICE_ID=estufa001
       - APIKEY=estufa
@@ -146,7 +196,7 @@ services:
       - MQTT_PORT=8883                             # TLS (risco R2); a placa real usa o mesmo certificado da CA
       - MQTT_CA=/tls/ca.crt
       - MQTT_USUARIO=estufa001                     # o broker exige senha no tenant estufa (estufa/mosquitto/acl)
-      - MQTT_SENHA=${MQTT_SENHA_ESP32:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}
+      - MQTT_SENHA=${MQTT_SENHA_ESP32:?falta o fiware/.env - rode bash estufa/subir.sh ou python3 estufa/seguranca/criar_env.py, da raiz}
       - INTERVALO=5
       - LIGA_VENT=24        # os limites da AgriGreenhouse:001 (fanOnTemperature …), para alface
       - DESLIGA_VENT=22
@@ -202,8 +252,12 @@ services:
     image: pel220/gravador-clima:1.0
     container_name: gravador-clima
     depends_on:
-      - orion
-      - clima-externo
+      orion:
+        condition: service_healthy
+      clima-externo:
+        condition: service_started
+      configurar:           # a subscrição "Clima externo para o Cygnus" já existe
+        condition: service_completed_successfully
     environment:
       - PROVEDOR=http://clima-externo:3010/v2
       - ORION=http://orion:1026
@@ -236,9 +290,9 @@ services:
       - PORTA=3003
       - ESP32_CONTROLE=http://esp32-estufa:8081   # o seletor de modo das páginas (só a ESP32 simulada tem)
       - GEMEO=http://gemeo:3004                   # ...que também recomeça o gêmeo do zero
-      - GEMEO_TOKEN=${GEMEO_TOKEN:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}
+      - GEMEO_TOKEN=${GEMEO_TOKEN:?falta o fiware/.env - rode bash estufa/subir.sh ou python3 estufa/seguranca/criar_env.py, da raiz}
       - PUBLICAR_EM=${PUBLICAR_EM:-}             # aberta para a rede: o seletor e as falhas pedem a senha abaixo
-      - CONTROLE_SENHA=${ESTUFA_SENHA_CONTROLE:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}
+      - CONTROLE_SENHA=${ESTUFA_SENHA_CONTROLE:?falta o fiware/.env - rode bash estufa/subir.sh ou python3 estufa/seguranca/criar_env.py, da raiz}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:3003/', timeout=2)"]
       interval: 10s
@@ -265,7 +319,7 @@ services:
       - FIWARE_SERVICEPATH=/
       - PORTA=3004
       - GEMEO_URL=http://gemeo:3004/notify   # nome do serviço: quem chama é o Orion, de dentro da rede
-      - GEMEO_TOKEN=${GEMEO_TOKEN:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}   # /notify e /reiniciar sem ele: 401
+      - GEMEO_TOKEN=${GEMEO_TOKEN:?falta o fiware/.env - rode bash estufa/subir.sh ou python3 estufa/seguranca/criar_env.py, da raiz}   # /notify e /reiniciar sem ele: 401
       - GEMEO_COMANDA=${GEMEO_COMANDA:-1}
       - INTERVALO=5         # o relógio da ESP32: cada medida vale 5 × 86 400 / 1 200 = 360 s simulados
       - PERIODO_LUZ=1200
@@ -290,8 +344,8 @@ services:
     ports:
       - "${PUBLICAR_EM:-127.0.0.1}:3002:3000"
     environment:
-      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_SENHA_ADMIN:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}
-      - MYSQL_SENHA_GRAFANA=${MYSQL_SENHA_GRAFANA:?falta o fiware/.env - rode python3 ../estufa/seguranca/criar_env.py}   # o provisionamento lê daqui (mysql-estufa.yml)
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_SENHA_ADMIN:?falta o fiware/.env - rode bash estufa/subir.sh ou python3 estufa/seguranca/criar_env.py, da raiz}
+      - MYSQL_SENHA_GRAFANA=${MYSQL_SENHA_GRAFANA:?falta o fiware/.env - rode bash estufa/subir.sh ou python3 estufa/seguranca/criar_env.py, da raiz}   # o provisionamento lê daqui (mysql-estufa.yml)
       - GF_AUTH_ANONYMOUS_ENABLED=true
       - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
       - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/etc/grafana/paineis/painel_estufa.json

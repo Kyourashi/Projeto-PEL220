@@ -30,6 +30,7 @@ done
 if [ -n "$PY" ]; then
   (cd "$AQUI" && PYTHONUTF8=1 "$PY" variacao.py "${rotulos[@]}")   # caminho relativo: no Git Bash, o MSYS_NO_PATHCONV estraga o absoluto
 else
-  docker run --rm -e PYTHONUTF8=1 -v "$AQUI:/experimentos" --entrypoint python pel220/esp32-estufa:1.0 \
+  DONO=(); [ "$(uname -s)" = Linux ] && DONO=(--user "$(id -u):$(id -g)")   # no Linux, sem arquivo de dono root
+  docker run --rm "${DONO[@]}" -e PYTHONUTF8=1 -v "$AQUI:/experimentos" --entrypoint python pel220/esp32-estufa:1.0 \
     /experimentos/variacao.py "${rotulos[@]}"
 fi

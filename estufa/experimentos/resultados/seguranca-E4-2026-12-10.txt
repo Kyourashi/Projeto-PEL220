@@ -10,10 +10,21 @@ PASSOU  A12  capturar a senha na rede (repasse TCP gravando o que o cliente mand
 PASSOU  A13  broker falso com certificado fora da CA: esperado o cliente recusa e o impostor não recebe nada, obtido recusado: self-signed certificate; o impostor recebeu 0 bytes
 PASSOU  A5  estufa001 publicando como outro nó: esperado PUBACK 0x87, obtido PUBACK 0x87 (Not authorized)
 PASSOU  A6  estufa001 mandando comando a si mesma: esperado PUBACK 0x87, obtido PUBACK 0x87 (Not authorized)
-PASSOU  A7  estufa001 (senha certa) publicando 37.2 °C, com o gêmeo em 29.2 °C: esperado o gêmeo rejeita e a estimativa fica (±1,5 °C), obtido PUBACK 0x00 (Success), rejeitadas 1 → 2, estimativa 29.2 → 29.2 °C
+PASSOU  A7  estufa001 (senha certa) publicando 30.0 °C, com o gêmeo em 21.98 °C: esperado o gêmeo rejeita e a estimativa fica (±1,5 °C), obtido PUBACK 0x00 (Success), rejeitadas 2 → 3, estimativa 21.98 → 21.98 °C
 PASSOU  C1  a ESP32 (com senha) continua publicando: esperado uma medida em até 20 s, obtido recebida
+PASSOU  A14  notificação falsa no gêmeo (35 °C, solo seco: ventilação, bomba e névoa): esperado 401, obtido 401
+PASSOU  A15  a mesma notificação com um token inventado: esperado 401, obtido 401
+PASSOU  A16  recomeçar o gêmeo do zero (POST /reiniciar) sem o token: esperado 401, obtido 401
+PASSOU  C5  o Orion continua alimentando o gêmeo (token na subscrição): esperado medida nova em até 20 s, obtido amostras 327 → 328
+PASSOU  C8  o cenário /e-se com dias=abc: esperado 400 e o /saude responde, obtido 400, /saude 200
+PASSOU  A17  visitante anônimo cria uma tabela pelo painel (SQL de escrita): esperado recusado, obtido recusado
+PASSOU  A18  visitante anônimo lê os usuários do MySQL pelo painel: esperado recusado, obtido recusado
+PASSOU  C6  o painel continua lendo o banco estufa: esperado a consulta responde, obtido status 200
+PASSOU  C7  o admin entra com a senha do fiware/.env: esperado 200, obtido 200
+PASSOU  A19  entrar no painel como admin/admin: esperado 401, obtido 401
 PASSOU  A8  Orion (1026) e IoT Agent (4041), sem login, abertos para a rede: esperado só em 127.0.0.1, obtido 1026/tcp em 127.0.0.1;  4041/tcp em 127.0.0.1
 PASSOU  A9  MongoDB, MySQL e Cygnus abertos para a rede: esperado só em 127.0.0.1, obtido 27017/tcp em 127.0.0.1;  3306/tcp em 127.0.0.1;  5050/tcp em 127.0.0.1; 5080/tcp em 127.0.0.1
+PASSOU  A20  gêmeo (3004), painel (3002) e estufa 3D (3003) abertos para a rede: esperado só em 127.0.0.1, obtido 3004/tcp em 127.0.0.1;  3000/tcp em 127.0.0.1;  3003/tcp em 127.0.0.1
 PASSOU  C4  o Orion continua atendendo este computador: esperado GET localhost:1026/version responde, obtido respondeu
 
-17 de 17 testes passaram
+28 de 28 testes passaram
